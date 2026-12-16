@@ -1,0 +1,43 @@
+﻿PDFEpubNote 1.0.1 Windows x64 分发包
+=====================================
+
+一、文件说明
+- PDFEpubNote.exe               主程序
+- WebView2Loader.dll            WebView2 加载库，必须与 PDFEpubNote.exe 放在同一目录
+- WebView2 Runtime 安装说明.txt 本说明文件
+
+二、系统要求
+- 64 位 Windows 10 或 Windows 11（不支持 32 位系统）
+- 需要已安装 Microsoft Edge WebView2 Runtime（见第四节）
+
+三、运行方法
+1. 将整个压缩包解压到任意可写目录（不要在压缩包内直接运行）。
+2. 确保 PDFEpubNote.exe 与 WebView2Loader.dll 位于同一目录，不要单独移动或删除 WebView2Loader.dll。
+3. 双击 PDFEpubNote.exe 即可运行；支持打开 PDF、EPUB 与 Markdown 笔记。
+4. 本程序暂未做代码签名，首次运行如出现“Windows 已保护你的电脑”，点击“更多信息 → 仍要运行”。
+5. 首次打开 PDF 时程序会把内置 PDFium 释放到 %TEMP%\pdf-note\pdfium.dll，请确保临时目录可写。
+
+四、WebView2 Runtime 安装说明（重要）
+本程序界面基于微软 WebView2 运行，目标电脑必须安装 WebView2 Runtime；压缩包中不包含运行时安装包。
+- Windows 11 通常已自带；Windows 10 多数已随 Microsoft Edge 自动安装。
+- 如果不确定是否已安装：打开“设置 → 应用 → 应用和功能（或 安装的应用）”，搜索 “WebView2”，若看到 “Microsoft Edge WebView2 Runtime” 即已安装。
+- 如果未安装或程序双击无窗口/无法启动，请安装：
+  1. 打开微软官方下载页：https://developer.microsoft.com/microsoft-edge/webview2/
+  2. 在 “Evergreen Bootstrapper（常青引导程序）” 或 “Evergreen Standalone Installer（常青独立安装程序）” 区域选择 x64 下载。
+     * 联网电脑：可下载常青引导程序（文件较小，安装时需联网）。
+     * 离线/无网络电脑：请在联网电脑下载 x64 常青独立安装程序（约 100 MB 以上），再拷贝到目标电脑安装。
+     * 如果页面为英文，可选择 “Evergreen Standalone Installer” → “x64”。
+  3. 运行下载的安装程序，按提示完成安装。
+  4. 安装完成后重新启动 PDFEpubNote.exe。
+
+五、常见问题
+- 提示找不到 WebView2Loader.dll / 双击没有反应：确认 WebView2Loader.dll 与 PDFEpubNote.exe 在同一目录，或重新解压完整压缩包。
+- 有 WebView2Loader.dll 仍无法启动：安装或修复上文的 WebView2 Runtime，并确认系统是 64 位 Windows 10/11。
+- 打开 PDF 失败或空白：检查 %TEMP% 是否可写，或杀毒软件是否拦截了临时目录中的 pdfium.dll。
+- 程序被安全软件误报：本程序会释放内嵌的 PDFium 动态库到临时目录并加载，如被拦截请添加信任。
+
+六、数据与隐私
+- 原 PDF/EPUB 文件不会被修改；批注保存在文件旁的 .annotations.json，笔记保存在文件旁的 .notes.md。
+- 新建的 Markdown 笔记保存在“用户文档\pdf-note\notes”目录（例如 C:\Users\用户名\Documents\pdf-note\notes）。
+- 程序为离线本地工具，不上传文档或笔记。
+- 界面支持中文 / English，可在工具栏语言按钮中切换。
