@@ -1,6 +1,6 @@
 # PDFEpubNote
 
-PDFEpubNote 是一款面向 Windows 的本地 PDF / EPUB 阅读与笔记软件，版本 **1.0.1**。
+PDFEpubNote 是一款本地 PDF / EPUB 阅读与笔记软件，支持 **Windows / Linux / macOS**，版本 **1.0.1**。
 
 它将“阅读、批注、记笔记”放在同一个窗口里：左侧阅读文档，右侧分屏显示批注与 Markdown 笔记；批注和笔记以侧车文件保存在原文档旁，**绝不修改原始 PDF / EPUB 文件**。界面支持中文 / English 随时切换。
 
@@ -8,7 +8,7 @@ PDFEpubNote 是一款面向 Windows 的本地 PDF / EPUB 阅读与笔记软件�
 
 ### PDF 阅读与批注
 
-- 基于 PDFium 原生渲染（内置 `pdfium.dll`，无需单独安装），支持缩放、适应宽度、翻页、高分屏（HiDPI）高清渲染。
+- 基于 PDFium 原生渲染（Windows 内嵌 `pdfium.dll`，Linux / macOS 随安装包分发 PDFium 动态库，无需单独安装），支持缩放、适应宽度、翻页、高分屏（HiDPI）高清渲染。
 - 文本选择模式下拖选文字，右键或工具栏可高亮、添加批注、复制所选文本。
 - 支持矩形、画笔（自由绘制）等区域批注，可调整批注颜色。
 - 浏览模式下可手型拖拽页面，不触发文字选择。
@@ -26,6 +26,7 @@ PDFEpubNote 是一款面向 Windows 的本地 PDF / EPUB 阅读与笔记软件�
 - 编辑区实时渲染 Markdown 预览。
 - 可调整笔记字号（12–26）。
 - 支持交换编辑区与预览区的位置、拖拽分隔条调整两者比例、显示 / 隐藏预览窗格。
+- 支持“渲染空白字符”开关（空格、制表符、换行符在编辑区与预览区同时可见）以及编辑区行号显示开关。
 - 可一键把当前批注以 Markdown 列表插入笔记光标处。
 - PDF / EPUB 侧栏笔记保存为文档旁的 `.notes.md`；新建的独立 Markdown 笔记自动保存到用户文档目录下的 `pdf-note\notes\`。
 
@@ -56,9 +57,10 @@ PDFEpubNote 是一款面向 Windows 的本地 PDF / EPUB 阅读与笔记软件�
 
 ## 系统要求
 
-- Windows 10 / Windows 11 **64 位**
-- 需要安装 **Microsoft Edge WebView2 Runtime**（Windows 11 通常自带；Windows 10 多数已随 Edge 安装）
-- 当前发布版为 x64，不支持 32 位 Windows
+- **Windows**：Windows 10 / Windows 11 64 位；需要安装 **Microsoft Edge WebView2 Runtime**（Windows 11 通常自带；Windows 10 多数已随 Edge 安装）。
+- **Linux**：x64 桌面发行版，需具备 GTK 3 与 WebKitGTK 4.1 运行库（`.deb` 安装时会自动拉取 `libwebkit2gtk-4.1-0`、`libgtk-3-0` 等依赖）。
+- **macOS**：Apple Silicon（M1 / M2 / M3 / M4 等 arm64）机型，macOS 11.0 及以上。
+- 当前发布版不支持 32 位系统，也不提供 Intel 版 macOS 包。
 
 ## 下载与运行
 
@@ -67,7 +69,9 @@ PDFEpubNote 是一款面向 Windows 的本地 PDF / EPUB 阅读与笔记软件�
 - Gitee：<https://gitee.com/wei-zhang/pdfepub-note>
 - GitHub：<https://github.com/landian004/PDFEpubNote>
 
-发行包（`PDFEpubNote-v1.0.1-win-x64`）包含：
+### Windows（x64）
+
+发行包（`release/PDFEpubNote-v1.0.1-win-x64` 或 `release/PDFEpubNote-v1.0.1-win-x64.zip`）包含：
 
 | 文件 | 说明 |
 | --- | --- |
@@ -86,11 +90,43 @@ PDFEpubNote 是一款面向 Windows 的本地 PDF / EPUB 阅读与笔记软件�
 
 > 说明：当前 exe 尚未代码签名，首次在别的电脑运行可能触发 Windows SmartScreen 提示，可选择“更多信息 → 仍要运行”。
 
+### Linux（x64 `.deb`）
+
+安装包路径：`release/linux-x64/PDFEpubNote_1.0.1_amd64.deb`
+
+```bash
+# Debian / Ubuntu 等使用 apt 的发行版
+sudo apt install ./PDFEpubNote_1.0.1_amd64.deb
+```
+
+安装完成后可在应用菜单中找到 **PDFEpubNote**，或直接运行 `PDFEpubNote`。安装包已内置 `libpdfium.so`（位于 `/usr/lib/PDFEpubNote/vendor/linux-x64/`），无需额外安装 PDFium。
+
+若安装时提示缺少依赖，可先执行（以 Ubuntu / Debian 为例）：
+
+```bash
+sudo apt install libwebkit2gtk-4.1-0 libgtk-3-0
+```
+
+### macOS（Apple Silicon `.dmg`）
+
+安装包路径：`release/macos-arm64/PDFEpubNote_1.0.1_aarch64.dmg`
+
+1. 打开 `.dmg`，将 `PDFEpubNote.app` 拖入“应用程序”文件夹。
+2. 首次打开时，由于安装包尚未进行 Apple 开发者签名与公证，系统可能提示“无法验证开发者”或“已损坏”：
+   - 在“应用程序”中右键点击 `PDFEpubNote.app`，选择“打开”，在弹窗中再次点击“打开”。
+   - 若提示“已损坏，无法打开”，可在终端执行：
+
+     ```bash
+     sudo xattr -dr com.apple.quarantine /Applications/PDFEpubNote.app
+     ```
+
+3. 应用内已随包附带 `libpdfium.dylib`（位于 `PDFEpubNote.app/Contents/Resources/vendor/macos-arm64/`），无需额外安装。
+
 ## 快捷键
 
 | 快捷键 | 功能 |
 | --- | --- |
-| `Ctrl+O` | 打开 PDF |
+| `Ctrl+O` / `⌘O` | 打开 PDF |
 | `V` | 选择工具 |
 | `H` | 高亮工具 / 高亮所选文字（浏览模式下不可用） |
 | `R` | 矩形工具 |
@@ -105,14 +141,14 @@ PDFEpubNote 是一款面向 Windows 的本地 PDF / EPUB 阅读与笔记软件�
 - **原 PDF / EPUB 文件不会被修改**。
 - 批注保存在原文件旁的独立 JSON 文件中：`<原文件名>.annotations.json`（PDF 与 EPUB 共用此格式）。
 - 侧栏笔记保存在原文件旁：`<原文件名>.notes.md`。
-- 应用内新建的 Markdown 笔记自动保存到用户文档目录下的 `pdf-note\notes\`（例如 `C:\Users\用户名\Documents\pdf-note\notes`）。
+- 应用内新建的 Markdown 笔记自动保存到用户文档目录下的 `pdf-note/notes/`（Windows 例如 `C:\Users\用户名\Documents\pdf-note\notes`，macOS 为 `~/Documents/pdf-note/notes`，Linux 为 `~/Documents/pdf-note/notes` 或 `~/文档/pdf-note/notes`）。
 - 程序为离线本地工具，不上传文档、批注或笔记。
 - 侧车文件写入需要原文件所在目录可写；只读目录或受保护目录可能保存失败，界面会给出提示。
 
 ## 技术栈与项目结构
 
 - 桌面框架：Tauri 2
-- 后端：Rust + PDFium（`pdfium-render` 0.9.7，`vendor/pdfium.dll` 内嵌）
+- 后端：Rust + PDFium（`pdfium-render` 0.9.7；Windows 内嵌 `vendor/pdfium.dll`，Linux / macOS 通过资源目录加载 `libpdfium.so` / `libpdfium.dylib`）
 - 前端：TypeScript + Vite
 - 渲染：PDFium 原生渲染（Tauri）；浏览器开发模式回退 pdf.js
 - 批注绘制：Konva
@@ -121,6 +157,7 @@ PDFEpubNote 是一款面向 Windows 的本地 PDF / EPUB 阅读与笔记软件�
 
 ```text
 pdf-note/
+├─ .github/workflows/      # GitHub Actions：自动构建 Linux deb 与 macOS dmg
 ├─ src/                    # 前端源码
 │  ├─ main.ts              # 主界面、文档标签、批注/笔记/搜索/语言逻辑
 │  ├─ pdfView.ts           # PDF 视图与渲染引擎适配（PDFium / pdf.js）
@@ -134,8 +171,14 @@ pdf-note/
 ├─ src-tauri/              # Tauri / Rust 后端
 │  ├─ src/lib.rs           # PDFium 渲染、文字提取、目录、裁切、侧车与应用笔记命令
 │  ├─ src/main.rs          # 程序入口
-│  ├─ vendor/              # pdfium.dll 与许可文件
-│  └─ tauri.conf.json      # Tauri 配置
+│  ├─ vendor/              # PDFium 动态库与许可文件
+│  │  ├─ pdfium.dll            # Windows（编译时内嵌）
+│  │  ├─ linux-x64/libpdfium.so
+│  │  └─ macos-arm64/libpdfium.dylib
+│  ├─ icons/               # 各平台应用图标（含 icon.icns）
+│  ├─ tauri.conf.json      # Tauri 基础配置
+│  ├─ tauri.linux.conf.json   # Linux 打包配置（deb + PDFium 资源）
+│  └─ tauri.macos.conf.json   # macOS 打包配置（dmg + PDFium 资源）
 ├─ index.html
 ├─ package.json
 └─ vite.config.ts
@@ -147,12 +190,14 @@ pdf-note/
 
 - Node.js（建议使用较新的 LTS 版本）与 npm
 - Rust 工具链
-- Tauri 2 在 Windows 上的构建依赖（WebView2、相应构建工具）
-- Windows 环境
+- 各平台 Tauri 2 构建依赖：
+  - Windows：WebView2 Runtime 与相应构建工具
+  - Linux：`libwebkit2gtk-4.1-dev`、`libgtk-3-dev`、`build-essential`、`libxdo-dev`、`libssl-dev`、`libayatana-appindicator3-dev`、`librsvg2-dev`、`patchelf` 等
+  - macOS：Xcode Command Line Tools（Apple Silicon 需 `rustup target add aarch64-apple-darwin`）
 
-### 构建步骤
+### 通用步骤
 
-```powershell
+```bash
 # 安装前端依赖
 npm install
 
@@ -164,29 +209,51 @@ npm run build
 
 # 桌面开发模式
 npx tauri dev
+```
 
-# 构建发布版 exe（不生成安装包）
+### 构建各平台安装包
+
+**Windows（exe）**
+
+```powershell
 $env:CARGO_NET_OFFLINE = "true"   # 如需离线构建可设置
 npx tauri build --no-bundle
 ```
 
-构建产物位于：
+构建产物位于 `src-tauri/target/release/PDFEpubNote.exe`。使用 GNU 工具链构建时，发布需同时复制同目录的 `WebView2Loader.dll`；目标电脑还需要安装 WebView2 Runtime。若改用 MSVC 工具链，WebView2Loader 会静态链接进 exe。
 
-```text
-src-tauri/target/release/PDFEpubNote.exe
+**Linux（x64 `.deb`）**
+
+```bash
+npm run tauri build -- --bundles deb --config src-tauri/tauri.linux.conf.json
 ```
 
-使用 GNU 工具链构建时，发布需同时复制同目录的 `WebView2Loader.dll`；目标电脑还需要安装 WebView2 Runtime。若改用 MSVC 工具链，WebView2Loader 会静态链接进 exe。
+**macOS（Apple Silicon `.dmg`）**
+
+```bash
+rustup target add aarch64-apple-darwin
+npm run tauri build -- --target aarch64-apple-darwin --bundles dmg --config src-tauri/tauri.macos.conf.json
+```
+
+### GitHub Actions 自动构建
+
+仓库内置工作流 `.github/workflows/build-desktop.yml`，可在 GitHub Actions 页面手动触发（`workflow_dispatch`），推送 `main` 分支相关源码变更时也会自动运行。构建完成后可在该次运行的 Artifacts 中下载：
+
+- `PDFEpubNote-linux-x64-deb`（内含 `PDFEpubNote_1.0.1_amd64.deb`）
+- `PDFEpubNote-macos-apple-silicon-dmg`（内含 `PDFEpubNote_1.0.1_aarch64.dmg`）
 
 ## 已知限制与注意事项
 
-- 当前发布版仅支持 Windows 10/11 64 位。
-- 当前构建未做代码签名，其他电脑首次运行可能出现 SmartScreen 提示。
-- 单文件 `PDFEpubNote.exe` 当前依赖同目录的 `WebView2Loader.dll`，两者需一起分发。
-- 目标电脑必须安装 WebView2 Runtime，否则界面无法启动。
-- 首次打开 PDF 时，程序会将内嵌的 PDFium 释放到 `%TEMP%\pdf-note\pdfium.dll`，请确保临时目录可写，并避免安全软件误拦截。
+- Linux 版仅提供 x64 `.deb`（适用于 Debian / Ubuntu 等），未提供 AppImage / rpm；需要系统具备 WebKitGTK 4.1。
+- macOS 版仅提供 Apple Silicon（arm64）`.dmg`，最低系统版本 11.0，未提供 Intel（x64）版本。
+- 当前各平台安装包均未做代码签名 / 公证：
+  - Windows 首次运行可能出现 SmartScreen 提示，可选择“更多信息 → 仍要运行”。
+  - macOS 首次打开需右键“打开”，或执行 `sudo xattr -dr com.apple.quarantine /Applications/PDFEpubNote.app`。
+- Windows 单文件 `PDFEpubNote.exe` 当前依赖同目录的 `WebView2Loader.dll`，两者需一起分发。
+- Windows 目标电脑必须安装 WebView2 Runtime，否则界面无法启动。
+- Windows 首次打开 PDF 时，程序会将内嵌的 PDFium 释放到 `%TEMP%\pdf-note\pdfium.dll`，请确保临时目录可写，并避免安全软件误拦截；Linux / macOS 直接加载安装包内的 PDFium 动态库。
 - PDF 渲染依赖 PDFium；PDF 内嵌字体或扫描件（纯图片 PDF）可能无法提取文字，只影响文本选择 / 搜索 / 按文字裁切，不影响页面显示。
-- 新建笔记路径为系统“文档”目录下的 `pdf-note\notes`；如系统文档目录被重定向，以实际显示路径为准。
+- 新建笔记路径为系统“文档”目录下的 `pdf-note/notes`；如系统文档目录被重定向，以实际显示路径为准。
 
 ## 作者与反馈
 
