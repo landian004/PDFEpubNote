@@ -290,6 +290,7 @@ document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
       </div>
       <div class="panel-body" id="tab-annotations">
         <div class="ann-toolbar">
+          <button class="btn small ann-collapse-btn" id="ann-collapse-toggle" data-i18n="ann.collapseAll" data-i18n-title="ann.collapseAllTitle" title="折叠全部批注文字框">全部折叠</button>
           <label class="font-size-wrap ann-font-size-wrap" data-i18n-title="ann.fontSizeTitle" title="批注文字字号大小"><span data-i18n="ann.fontSize">批注字号</span>
             <select class="ann-font-size-select" id="ann-font-size">${FONT_OPTIONS_HTML}</select>
           </label>
@@ -406,6 +407,7 @@ document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
         </div>
         <div class="panel-body" id="epub-tab-annotations">
           <div class="ann-toolbar">
+            <button class="btn small ann-collapse-btn" id="epub-ann-collapse-toggle" data-i18n="ann.collapseAll" data-i18n-title="ann.collapseAllTitle" title="折叠全部批注文字框">全部折叠</button>
             <label class="font-size-wrap ann-font-size-wrap" data-i18n-title="ann.fontSizeTitle" title="批注文字字号大小"><span data-i18n="ann.fontSize">批注字号</span>
               <select class="ann-font-size-select" id="epub-ann-font-size">${FONT_OPTIONS_HTML}</select>
             </label>
@@ -876,10 +878,39 @@ annotator = new Annotator({
   getScrollContainer: () => pdfScroll,
 });
 
+let annotationsCollapsed = false;
+
+/** 批注文字框自适应：默认完整展开，折叠时仅显示一行 */
 function autoGrow(textarea: HTMLTextAreaElement): void {
+  textarea.classList.toggle("collapsed", annotationsCollapsed);
   textarea.style.height = "auto";
-  textarea.style.height = `${Math.min(180, textarea.scrollHeight)}px`;
+  if (annotationsCollapsed) {
+    const cs = getComputedStyle(textarea);
+    const lineHeight = parseFloat(cs.lineHeight) || 20;
+    const padTop = parseFloat(cs.paddingTop) || 0;
+    const padBottom = parseFloat(cs.paddingBottom) || 0;
+    const borderTop = parseFloat(cs.borderTopWidth) || 0;
+    const borderBottom = parseFloat(cs.borderBottomWidth) || 0;
+    textarea.style.height = `${Math.ceil(lineHeight + padTop + padBottom + borderTop + borderBottom)}px`;
+    return;
+  }
+  textarea.style.height = `${Math.max(textarea.scrollHeight, 30)}px`;
 }
+
+function applyAnnotationCollapseState(): void {
+  for (const btn of document.querySelectorAll<HTMLButtonElement>(".ann-collapse-btn")) {
+    btn.textContent = annotationsCollapsed ? t("ann.expandAll") : t("ann.collapseAll");
+    btn.title = annotationsCollapsed ? t("ann.expandAllTitle") : t("ann.collapseAllTitle");
+  }
+  for (const ta of document.querySelectorAll<HTMLTextAreaElement>(".ann-text")) autoGrow(ta);
+}
+for (const btn of document.querySelectorAll<HTMLButtonElement>(".ann-collapse-btn")) {
+  btn.addEventListener("click", () => {
+    annotationsCollapsed = !annotationsCollapsed;
+    applyAnnotationCollapseState();
+  });
+}
+applyAnnotationCollapseState();
 
 function renderAnnotationList(): void {
   const list = $("ann-list");
@@ -4025,6 +4056,7 @@ function applyLanguage(): void {
   applyMarkdownWhitespace();
   applyMarkdownLineNumbers();
   applyMarkdownCursorLine();
+  applyAnnotationCollapseState();
   applyEpubToolbarVisibility();
   applyMarkdownToolbarVisibility();
   applyToolbarVisibilityLabels();
