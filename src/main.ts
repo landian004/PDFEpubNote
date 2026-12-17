@@ -561,6 +561,33 @@ function applyLanguageClass(): void {
   document.documentElement.classList.toggle("lang-zh", zh);
   document.documentElement.classList.toggle("lang-en", !zh);
   document.documentElement.lang = zh ? "zh-CN" : "en";
+  updateMarkdownWordSpacing();
+}
+
+let markdownWordSpacingCtx: CanvasRenderingContext2D | null = null;
+
+/**
+ * 中文界面下空格按一个宽字符（1em）渲染：
+ * 通过 word-spacing 补齐字体默认空格宽度与 1em 的差值，
+ * 保证 textarea 与镜像层文字排版一致，自定义光标和点击位置不偏离。
+ */
+function updateMarkdownWordSpacing(): void {
+  const root = document.documentElement;
+  if (!root.classList.contains("lang-zh")) {
+    root.style.setProperty("--md-editor-word-spacing", "0px");
+    return;
+  }
+  const ta = document.getElementById("notes-editor") as HTMLTextAreaElement | null;
+  const cs = ta ? getComputedStyle(ta) : null;
+  const fontSize = cs ? parseFloat(cs.fontSize) || 13 : 13;
+  const fontFamily = cs?.fontFamily || "monospace";
+  if (!markdownWordSpacingCtx) {
+    markdownWordSpacingCtx = document.createElement("canvas").getContext("2d");
+  }
+  if (!markdownWordSpacingCtx) return;
+  markdownWordSpacingCtx.font = `${cs?.fontStyle || "normal"} ${cs?.fontWeight || "400"} ${fontSize}px ${fontFamily}`;
+  const spaceWidth = markdownWordSpacingCtx.measureText(" ").width;
+  root.style.setProperty("--md-editor-word-spacing", `${Math.max(0, fontSize - spaceWidth)}px`);
 }
 applyLanguageClass();
 
@@ -1058,6 +1085,7 @@ function applyFontSize(size: number): void {
     sel.value = String(value);
   }
   localStorage.setItem(FONT_SIZE_KEY, String(value));
+  updateMarkdownWordSpacing();
   refreshAllMarkdownEditorOverlays(true);
 }
 
@@ -1075,6 +1103,7 @@ function applyNoteEditorFont(value: string): void {
     sel.value = font.value;
   }
   localStorage.setItem(NOTE_EDITOR_FONT_KEY, font.value);
+  updateMarkdownWordSpacing();
   refreshAllMarkdownEditorOverlays(true);
 }
 
@@ -2880,6 +2909,8 @@ interface EditorOverlayParts {
 }
 
 const MARKDOWN_EDITORS: HTMLTextAreaElement[] = [annEditor, noteTabEditor, epubNotesEditor];
+/** 记录鼠标点击的纵坐标（换算为内容坐标），用于软换行边界处判断光标落在上一行还是下一行 */
+const pointerClickYs = new WeakMap<HTMLTextAreaElement, number>();
 const annEditorShell = annEditor.closest<HTMLElement>("[data-editor-shell]");
 const noteTabEditorShell = noteTabEditor.closest<HTMLElement>("[data-editor-shell]");
 const epubNotesEditorShell = epubNotesEditor.closest<HTMLElement>("[data-editor-shell]");
@@ -2966,45 +2997,108 @@ function caretOffsetInfo(ta: HTMLTextAreaElement): { lineIndex: number; offsetIn
   return { lineIndex, offsetInLine: pos - lineStart };
 }
 
-/** 在镜像行内插入零宽探针，测量指定字符偏移处的光标坐标 */
-function measureCaretProbe(
+interface CaretBox {
+  left: number;
+  top: number;
+}
+
+/**
+ * 直接测量镜像行中字符的布局矩形来定位光标，避免插入探针节点导致换行位置变化。
+ * 光标位于偏移处字符的左侧（行尾时位于最后一个字符右侧）。
+ */
+function measureCaretBox(
   lineEl: HTMLElement,
   offset: number,
   lineHeight: number,
-): DOMRect | null {
-  const walker = document.createTreeWalker(lineEl, NodeFilter.SHOW_TEXT);
-  const textNodes: Text[] = [];
-  let node: Node | null;
-  while ((node = walker.nextNode())) {
-    const parent = (node as Text).parentElement;
-    if (parent?.classList.contains("ed-ws-newline")) continue;
-    textNodes.push(node as Text);
+  pointerY?: number,
+): CaretBox | null {
+  interface Part {
+    kind: "text" | "atom";
+    node: Text | HTMLElement;
+    start: number;
+    len: number;
   }
-  const probe = document.createElement("span");
-  probe.className = "md-caret-probe";
-  probe.style.cssText = `display:inline-block;width:0;height:${lineHeight}px;vertical-align:top;pointer-events:none;`;
-  let remaining = Math.max(0, offset);
-  let inserted = false;
-  for (const tn of textNodes) {
-    const len = tn.data.length;
-    if (remaining <= len) {
-      const range = document.createRange();
-      range.setStart(tn, remaining);
-      range.collapse(true);
-      range.insertNode(probe);
-      inserted = true;
-      break;
+  const parts: Part[] = [];
+  let total = 0;
+  const collect = (parent: Node): void => {
+    for (const child of Array.from(parent.childNodes)) {
+      if (child.nodeType === Node.TEXT_NODE) {
+        const tn = child as Text;
+        const len = tn.data.length;
+        if (len > 0) {
+          parts.push({ kind: "text", node: tn, start: total, len });
+          total += len;
+        }
+      } else if (child.nodeType === Node.ELEMENT_NODE) {
+        const el = child as HTMLElement;
+        if (el.classList.contains("ed-ws-newline")) continue;
+        if (el.classList.contains("ed-ws-space") || el.classList.contains("ed-ws-tab")) {
+          parts.push({ kind: "atom", node: el, start: total, len: 1 });
+          total += 1;
+        } else {
+          collect(el);
+        }
+      }
     }
-    remaining -= len;
+  };
+  collect(lineEl);
+  const lineRect = lineEl.getBoundingClientRect();
+  const rowTopOf = (rect: DOMRect): number => {
+    if (!lineHeight) return rect.top;
+    const rowIndex = Math.max(0, Math.round((rect.top - lineRect.top) / lineHeight));
+    return lineRect.top + rowIndex * lineHeight;
+  };
+  const rectAt = (index: number): DOMRect | null => {
+    for (const part of parts) {
+      if (index >= part.start && index < part.start + part.len) {
+        if (part.kind === "atom") return (part.node as HTMLElement).getBoundingClientRect();
+        const range = document.createRange();
+        const local = index - part.start;
+        range.setStart(part.node, local);
+        range.setEnd(part.node, local + 1);
+        return range.getBoundingClientRect();
+      }
+    }
+    return null;
+  };
+  if (total === 0) {
+    return { left: lineRect.left, top: lineRect.top };
   }
-  if (!inserted) {
-    if (offset <= 0) lineEl.insertBefore(probe, lineEl.firstChild);
-    else lineEl.appendChild(probe);
+  const clamped = Math.min(Math.max(0, offset), total);
+  if (clamped < total) {
+    const rect = rectAt(clamped);
+    if (!rect) {
+      const last = parts[parts.length - 1];
+      const lastRect = rectAt(last.start + last.len - 1);
+      return lastRect
+        ? { left: lastRect.right, top: rowTopOf(lastRect) }
+        : { left: lineRect.left, top: lineRect.top };
+    }
+    const currTop = rowTopOf(rect);
+    // 软换行边界处光标既可显示在上一行行尾，也可显示在下一行行首；
+    // 鼠标点击时按点击所在行选择，键盘移动时默认落在下一行行首。
+    if (clamped > 0) {
+      const prevRect = rectAt(clamped - 1);
+      if (prevRect) {
+        const prevTop = rowTopOf(prevRect);
+        if (Math.abs(currTop - prevTop) > lineHeight * 0.5) {
+          if (typeof pointerY === "number") {
+            const clickRow = Math.floor((pointerY - lineRect.top) / lineHeight);
+            const prevRow = Math.round((prevTop - lineRect.top) / lineHeight);
+            const currRow = Math.round((currTop - lineRect.top) / lineHeight);
+            if (Math.abs(clickRow - prevRow) < Math.abs(clickRow - currRow)) {
+              return { left: prevRect.right, top: prevTop };
+            }
+          }
+        }
+      }
+    }
+    return { left: rect.left, top: currTop };
   }
-  const rect = probe.getBoundingClientRect();
-  probe.remove();
-  lineEl.normalize();
-  return rect.width === 0 && rect.height === 0 ? null : rect;
+  const last = parts[parts.length - 1];
+  const lastRect = rectAt(last.start + last.len - 1);
+  if (!lastRect) return { left: lineRect.left, top: lineRect.top };
+  return { left: lastRect.right, top: rowTopOf(lastRect) };
 }
 
 /** 绘制加粗的闪烁光标 */
@@ -3036,17 +3130,19 @@ function updateCaretOverlay(ta: HTMLTextAreaElement): void {
   const visibleTop = taRect.top + padTop;
   const visibleBottom = taRect.bottom - padBottom;
 
-  const probeRect = measureCaretProbe(lineEl, offsetInLine, lineHeightPx);
-  if (!probeRect) {
+  const hintContentY = pointerClickYs.get(ta);
+  const pointerY = hintContentY === undefined ? undefined : hintContentY - ta.scrollTop;
+  const box = measureCaretBox(lineEl, offsetInLine, lineHeightPx, pointerY);
+  if (!box) {
     caret.hidden = true;
   } else {
-    const top = Math.max(probeRect.top, visibleTop);
-    const bottom = Math.min(probeRect.top + lineHeightPx, visibleBottom);
+    const top = Math.max(box.top, visibleTop);
+    const bottom = Math.min(box.top + lineHeightPx, visibleBottom);
     if (bottom <= top) {
       caret.hidden = true;
     } else {
       caret.hidden = false;
-      caret.style.left = `${probeRect.left - areaRect.left}px`;
+      caret.style.left = `${box.left - areaRect.left}px`;
       caret.style.top = `${top - areaRect.top}px`;
       caret.style.height = `${bottom - top}px`;
     }
@@ -3186,7 +3282,14 @@ const editorOverlayObserver = new ResizeObserver((entries) => {
   }
 });
 for (const ta of MARKDOWN_EDITORS) {
+  ta.addEventListener("mousedown", (e) => {
+    pointerClickYs.set(ta, e.clientY + ta.scrollTop);
+  });
+  ta.addEventListener("keydown", () => {
+    pointerClickYs.delete(ta);
+  });
   ta.addEventListener("input", () => {
+    pointerClickYs.delete(ta);
     layoutMarkdownEditorOverlay(ta, true);
     updateMarkdownStatusLine(ta);
   });
@@ -3210,6 +3313,7 @@ for (const ta of MARKDOWN_EDITORS) {
     updateMarkdownStatusLine(ta);
   });
   ta.addEventListener("blur", () => {
+    pointerClickYs.delete(ta);
     layoutMarkdownEditorOverlay(ta, false);
     const parts = editorOverlayParts(ta);
     if (parts?.caret) parts.caret.hidden = true;
