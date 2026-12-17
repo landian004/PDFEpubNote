@@ -1,0 +1,23 @@
+[package]
+name = "pdf-note"
+version = "1.0.1"
+description = "PDF note taking app"
+edition = "2021"
+
+[lib]
+name = "pdf_note_lib"
+crate-type = ["rlib"]
+
+[[bin]]
+name = "PDFEpubNote"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+serde = { version = "1", features = ["derive"] }
+dirs = "7"
+pdfium-render = { version = "0.9.7", features = ["thread_safe"] }

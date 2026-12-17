@@ -1,0 +1,264 @@
+import { invoke } from "@tauri-apps/api/core";
+import { open } from "@tauri-apps/plugin-dialog";
+import { t } from "./i18n";
+import type { Margins, TextChar } from "./types";
+
+/**
+ * 文件访问层。
+ * Tauri 环境下走 Rust 命令直接读写本地文件；
+ * 纯浏览器（vite dev）下退化为 <input type=file> + localStorage，仅用于开发调试。
+ */
+
+const devFiles = new Map<string, File>();
+
+export function isTauri(): boolean {
+  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+}
+
+export function baseName(path: string): string {
+  const parts = path.split(/[\\/]/);
+  return parts[parts.length - 1] || path;
+}
+
+export async function pickPdf(): Promise<string | null> {
+  if (isTauri()) {
+    const selected = await open({
+      multiple: false,
+      directory: false,
+      filters: [{ name: t("dialog.filterPdf"), extensions: ["pdf"] }],
+    });
+    return typeof selected === "string" ? selected : null;
+  }
+  return new Promise((resolve) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = ".pdf,application/pdf";
+    input.onchange = () => {
+      const file = input.files?.[0];
+      if (!file) {
+        resolve(null);
+        return;
+      }
+      devFiles.set(file.name, file);
+      resolve(file.name);
+    };
+    input.click();
+  });
+}
+
+export async function readPdf(path: string): Promise<ArrayBuffer> {
+  if (isTauri()) {
+    return invoke<ArrayBuffer>("read_pdf", { path });
+  }
+  const file = devFiles.get(path);
+  if (!file) throw new Error(t("backend.missingSelected", { path }));
+  return file.arrayBuffer();
+}
+
+/** 启动参数中携带的 PDF 路径 */
+export async function startupPdf(): Promise<string | null> {
+  if (!isTauri()) return null;
+  return invoke<string | null>("startup_pdf");
+}
+
+export interface NativePdfInfo {
+  pageCount: number;
+  pages: { width: number; height: number }[];
+}
+
+/** 使用 Rust 端 PDFium 原生引擎打开 PDF */
+export async function openNativePdf(path: string): Promise<NativePdfInfo> {
+  return invoke<NativePdfInfo>("open_pdf", { path });
+}
+
+/** 使用 PDFium 渲染指定页，返回 RGBA 像素 */
+export async function renderNativePage(
+  path: string,
+  page: number,
+  scale: number,
+): Promise<{ width: number; height: number; rgba: Uint8ClampedArray }> {
+  const buffer = await invoke<ArrayBuffer>("render_pdf_page", { path, page, scale });
+  const view = new DataView(buffer);
+  const width = view.getUint32(0, true);
+  const height = view.getUint32(4, true);
+  return { width, height, rgba: new Uint8ClampedArray(buffer, 8) };
+}
+
+/** 使用 PDFium 提取页面文字及字符边界框 */
+export async function extractPageTextNative(path: string, page: number): Promise<TextChar[]> {
+  return invoke<TextChar[]>("extract_page_text", { path, page });
+}
+
+export interface PdfOutlineEntry {
+  title: string;
+  page: number;
+}
+
+/** 使用 PDFium 提取 PDF 书签目录 */
+export async function extractPdfOutlineNative(path: string): Promise<PdfOutlineEntry[]> {
+  return invoke<PdfOutlineEntry[]>("extract_pdf_outline", { path });
+}
+
+export interface AutoCropPage {
+  page: number;
+  margins: Margins;
+}
+
+/** 使用 PDFium 按文字内容自动计算裁切边距；page 为空表示全部页面 */
+export async function autoCropNative(path: string, page?: number): Promise<AutoCropPage[]> {
+  return invoke<AutoCropPage[]>("auto_crop", { path, page: page ?? null });
+}
+
+export async function loadAnnotations(pdfPath: string): Promise<string | null> {
+  if (isTauri()) {
+    return invoke<string | null>("load_annotations", { pdfPath });
+  }
+  return localStorage.getItem(`pdfnote:dev:annotations:${pdfPath}`);
+}
+
+export async function saveAnnotations(pdfPath: string, content: string): Promise<void> {
+  if (isTauri()) {
+    await invoke("save_annotations", { pdfPath, content });
+    return;
+  }
+  localStorage.setItem(`pdfnote:dev:annotations:${pdfPath}`, content);
+}
+
+export async function loadNotes(pdfPath: string): Promise<string> {
+  if (isTauri()) {
+    return invoke<string>("load_notes", { pdfPath });
+  }
+  return localStorage.getItem(`pdfnote:dev:notes:${pdfPath}`) ?? "";
+}
+
+export async function saveNotes(pdfPath: string, content: string): Promise<void> {
+  if (isTauri()) {
+    await invoke("save_notes", { pdfPath, content });
+    return;
+  }
+  localStorage.setItem(`pdfnote:dev:notes:${pdfPath}`, content);
+}
+
+/* ---------------- 独立 Markdown 笔记文件 ---------------- */
+
+export async function pickMarkdownFile(): Promise<string | null> {
+  if (isTauri()) {
+    const selected = await open({
+      multiple: false,
+      directory: false,
+      filters: [{ name: t("dialog.filterMarkdown"), extensions: ["md", "markdown", "txt"] }],
+    });
+    return typeof selected === "string" ? selected : null;
+  }
+  return new Promise((resolve) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = ".md,.markdown,.txt,text/markdown,text/plain";
+    input.onchange = () => {
+      const file = input.files?.[0];
+      if (!file) {
+        resolve(null);
+        return;
+      }
+      devFiles.set(file.name, file);
+      resolve(file.name);
+    };
+    input.click();
+  });
+}
+
+export async function pickEpub(): Promise<string | null> {
+  if (isTauri()) {
+    const selected = await open({
+      multiple: false,
+      directory: false,
+      filters: [{ name: t("dialog.filterEpub"), extensions: ["epub"] }],
+    });
+    return typeof selected === "string" ? selected : null;
+  }
+  return new Promise((resolve) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = ".epub,application/epub+zip";
+    input.onchange = () => {
+      const file = input.files?.[0];
+      if (!file) {
+        resolve(null);
+        return;
+      }
+      devFiles.set(file.name, file);
+      resolve(file.name);
+    };
+    input.click();
+  });
+}
+
+export async function readTextFile(path: string): Promise<string> {
+  if (isTauri()) {
+    return invoke<string>("read_text_file", { path });
+  }
+  const file = devFiles.get(path);
+  if (file) return file.text();
+  return localStorage.getItem(`pdfnote:dev:textfile:${path}`) ?? "";
+}
+
+export async function writeTextFile(path: string, content: string): Promise<void> {
+  if (isTauri()) {
+    await invoke("write_text_file", { path, content });
+    return;
+  }
+  localStorage.setItem(`pdfnote:dev:textfile:${path}`, content);
+}
+
+export interface AppNoteRecord {
+  id: string;
+  content: string;
+}
+
+/** 保存应用内自动托管的 Markdown 笔记（应用数据目录） */
+export async function saveAppNote(id: string, content: string): Promise<void> {
+  if (isTauri()) {
+    await invoke("save_app_note", { id, content });
+    return;
+  }
+  localStorage.setItem(`pdfnote:dev:appnote:${id}`, content);
+}
+
+export async function getNotesDir(): Promise<string> {
+  if (isTauri()) {
+    return invoke<string>("get_notes_dir");
+  }
+  return t("about.storageFallback");
+}
+
+export async function loadAppNote(id: string): Promise<string | null> {
+  if (isTauri()) {
+    return invoke<string | null>("load_app_note", { id });
+  }
+  return localStorage.getItem(`pdfnote:dev:appnote:${id}`);
+}
+
+export async function deleteAppNote(id: string): Promise<void> {
+  if (isTauri()) {
+    await invoke("delete_app_note", { id });
+    return;
+  }
+  localStorage.removeItem(`pdfnote:dev:appnote:${id}`);
+}
+
+export async function listAppNotes(): Promise<AppNoteRecord[]> {
+  if (isTauri()) {
+    return invoke<AppNoteRecord[]>("list_app_notes");
+  }
+  const prefix = "pdfnote:dev:appnote:";
+  const notes: AppNoteRecord[] = [];
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i);
+    if (!key || !key.startsWith(prefix)) continue;
+    const content = localStorage.getItem(key) ?? "";
+    if (!content.trim()) continue;
+    notes.push({ id: key.slice(prefix.length), content });
+  }
+  notes.sort((a, b) => a.id.localeCompare(b.id));
+  return notes;
+}

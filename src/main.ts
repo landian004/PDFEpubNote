@@ -1,0 +1,3828 @@
+import "./style.css";
+import alipayImg from "./assets/alipay.jpg";
+import wechatPayImg from "./assets/wechat-pay.png";
+import { marked } from "marked";
+import DOMPurify from "dompurify";
+import { PdfViewer, type Tool } from "./pdfView";
+import { Annotator } from "./annotator";
+import { TextSelector } from "./textSelection";
+import { parseEpub, type EpubChapter, type EpubTocItem } from "./epub";
+import {
+  applyI18nToDom,
+  getLang,
+  langDisplayName,
+  setLang,
+  t,
+  type Lang,
+} from "./i18n";
+import {
+  baseName,
+  deleteAppNote,
+  getNotesDir,
+  listAppNotes,
+  loadAnnotations,
+  loadNotes,
+  pickEpub,
+  pickMarkdownFile,
+  pickPdf,
+  readPdf,
+  readTextFile,
+  saveAnnotations,
+  saveAppNote,
+  saveNotes,
+  startupPdf,
+  writeTextFile,
+} from "./backend";
+import {
+  createEmptyDoc,
+  emptyMargins,
+  normalizeDoc,
+  type Annotation,
+  type AnnotationDoc,
+  type AnnotationRect,
+  type AnnotationType,
+  type Margins,
+} from "./types";
+
+function typeLabel(type: AnnotationType): string {
+  return t(`type.${type}`);
+}
+
+const TOOL_COLORS: Record<Tool, string> = {
+  select: "#ffd43b",
+  highlight: "#ffd43b",
+  rect: "#e03131",
+  ink: "#1971c2",
+  crop: "#2563eb",
+};
+
+function toolLabel(tool: Tool): string {
+  return t(`tool.${tool}`);
+}
+
+type InteractionMode = "text" | "browse";
+
+type TabKind = "pdf" | "note" | "epub";
+
+type RecentFileKind = "pdf" | "note" | "epub";
+
+interface TabBase {
+  id: string;
+  kind: TabKind;
+  title: string;
+}
+
+interface PdfTab extends TabBase {
+  kind: "pdf";
+  path: string;
+  doc: AnnotationDoc;
+  notesText: string;
+}
+
+interface NoteTab extends TabBase {
+  kind: "note";
+  /** 外部 .md 文件路径；null 表示应用数据目录中自动保存的笔记 */
+  filePath: string | null;
+  /** 应用内托管笔记的存储 ID */
+  noteId: string;
+  content: string;
+}
+
+interface EpubTab extends TabBase {
+  kind: "epub";
+  path: string;
+  chapters: EpubChapter[];
+  toc: EpubTocItem[];
+  blobUrls: string[];
+  doc: AnnotationDoc;
+  notesText: string;
+}
+
+interface EpubSelection {
+  chapter: number;
+  start: number;
+  end: number;
+  text: string;
+}
+
+type DocTab = PdfTab | NoteTab | EpubTab;
+
+const FONT_SIZES = [12, 13, 14, 15, 16, 18, 20, 22, 24, 26];
+const FONT_SIZE_KEY = "pdfnote:fontSize";
+const FONT_OPTIONS_HTML = FONT_SIZES.map((s) => `<option value="${s}">${s}</option>`).join("");
+
+const EPUB_FONT_SIZES = [14, 16, 18, 20, 22, 24, 26, 28, 30, 32];
+const EPUB_FONT_OPTIONS_HTML = EPUB_FONT_SIZES.map((s) => `<option value="${s}">${s}</option>`).join("");
+const EPUB_FONT_KEY = "pdfnote:epubFontSize";
+const EPUB_LINE_KEY = "pdfnote:epubLineHeight";
+const EPUB_FAMILY_KEY = "pdfnote:epubFontFamily";
+const EPUB_MARGIN_KEY = "pdfnote:epubMargin";
+const EPUB_MARGINS = [24, 48, 72, 96];
+const EPUB_FONT_FAMILIES: { labelKey: string; value: string; css: string }[] = [
+  { labelKey: "epub.font.serif", value: "serif", css: 'Georgia, "Songti SC", "SimSun", "Noto Serif CJK SC", "Noto Serif SC", "Source Han Serif SC", "Microsoft YaHei", serif' },
+  { labelKey: "epub.font.simsun", value: "simsun", css: '"SimSun", "Songti SC", "Noto Serif CJK SC", "Source Han Serif SC", serif' },
+  { labelKey: "epub.font.yahei", value: "yahei", css: '"SimHei", "Heiti SC", "PingFang SC", "Noto Sans CJK SC", "Noto Sans SC", sans-serif' },
+  { labelKey: "epub.font.msyh", value: "msyh", css: '"Microsoft YaHei", "微软雅黑", "PingFang SC", "Noto Sans CJK SC", "Noto Sans SC", sans-serif' },
+  { labelKey: "epub.font.kaiti", value: "kaiti", css: '"KaiTi", "STKaiti", "Kaiti SC", "AR PL UKai CN", "Noto Serif CJK SC", serif' },
+  { labelKey: "epub.font.fangsong", value: "fangsong", css: '"FangSong", "STFangsong", "FangSong_GB2312", "Noto Serif CJK SC", serif' },
+  { labelKey: "epub.font.dengxian", value: "dengxian", css: '"DengXian", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Noto Sans SC", sans-serif' },
+];
+const EPUB_FONT_FAMILY_OPTIONS_HTML = EPUB_FONT_FAMILIES.map(
+  (f) => `<option value="${f.value}" data-i18n="${f.labelKey}">${t(f.labelKey)}</option>`,
+).join("");
+
+document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
+  <header class="toolbar" id="toolbar">
+    <div class="tb-group">
+      <span id="doc-title" class="doc-title" data-i18n-title="toolbar.docTitleEmptyTip" data-i18n="toolbar.docTitleEmpty" title="尚未打开文件">未打开文件</span>
+      <button id="btn-close-file" class="btn" data-i18n-title="toolbar.closeFileTitle" data-i18n="toolbar.closeFile" title="关闭当前文件标签">关闭文件</button>
+    </div>
+    <div class="tb-divider"></div>
+    <div class="tb-group tool-group" id="tool-group">
+      ${(["select", "highlight", "rect", "ink"] as Tool[])
+        .map((tool) => {
+          const tipKey = tool === "highlight" ? "tool.highlightTip" : `tool.${tool}`;
+          const labelKey = `tool.${tool}`;
+          return `<button class="btn tool-btn" data-tool="${tool}" data-i18n-title="${tipKey}" data-i18n="${labelKey}" title="${t(tipKey)}">${toolLabel(tool)}</button>`;
+        })
+        .join("")}
+      <input id="tool-color" class="color-input" type="color" value="#ffd43b" data-i18n-title="tool.colorTitle" title="当前工具颜色" />
+    </div>
+    <div class="tb-divider"></div>
+    <div class="tb-group mode-group" id="mode-group">
+      <button class="btn mode-btn active" data-mode="text" data-i18n-title="mode.textTitle" data-i18n="mode.text" title="文本选择模式：拖选文字，右键高亮或批注">文本选择</button>
+      <button class="btn mode-btn" data-mode="browse" data-i18n-title="mode.browseTitle" data-i18n="mode.browse" title="浏览模式：手型拖拽页面，不选择文字">浏览</button>
+    </div>
+    <div class="tb-divider"></div>
+    <div class="tb-group">
+      <button id="btn-zoom-out" class="btn icon" data-i18n-title="zoom.outTitle" title="缩小 (-)">−</button>
+      <span id="zoom-label" class="zoom-label">100%</span>
+      <button id="btn-zoom-in" class="btn icon" data-i18n-title="zoom.inTitle" title="放大 (+)">+</button>
+      <button id="btn-fit" class="btn" data-i18n-title="zoom.fitTitle" data-i18n="zoom.fit" title="适应宽度">适应宽度</button>
+    </div>
+    <div class="tb-group">
+      <div class="crop-wrap">
+        <button id="btn-crop" class="btn" data-i18n-title="crop.buttonTitle" data-i18n="crop.button" title="裁切页面边距（不改原文件）">裁切边距</button>
+        <div id="crop-popover" class="crop-popover" hidden>
+          <div class="crop-title" data-i18n="crop.title">裁切页面边距（单位 pt）</div>
+          <div class="crop-grid">
+            <label><span data-i18n="crop.top">上</span> <input id="crop-top" type="number" min="0" step="1" /></label>
+            <label><span data-i18n="crop.right">右</span> <input id="crop-right" type="number" min="0" step="1" /></label>
+            <label><span data-i18n="crop.bottom">下</span> <input id="crop-bottom" type="number" min="0" step="1" /></label>
+            <label><span data-i18n="crop.left">左</span> <input id="crop-left" type="number" min="0" step="1" /></label>
+          </div>
+          <div class="crop-scope">
+            <label><input type="radio" name="crop-scope" value="all" checked /> <span data-i18n="crop.scope.all">所有页</span></label>
+            <label><input type="radio" name="crop-scope" value="page" /> <span data-i18n="crop.scope.currentPrefix">仅当前页（第</span> <span id="crop-page-num">1</span> <span data-i18n="crop.scope.currentSuffix">页）</span></label>
+          </div>
+          <div class="crop-actions">
+            <button id="crop-apply" class="btn primary" data-i18n="crop.apply">应用</button>
+            <button id="crop-reset-page" class="btn" data-i18n="crop.resetPage">重置当前页</button>
+            <button id="crop-reset-all" class="btn" data-i18n="crop.resetAll">全部重置</button>
+          </div>
+          <div class="crop-actions crop-actions-secondary">
+            <button id="crop-draw" class="btn" data-i18n="crop.draw">绘制裁切矩形</button>
+            <button id="crop-auto" class="btn" data-i18n="crop.auto">自动裁切（按文字）</button>
+          </div>
+          <div class="crop-hint" data-i18n-html="crop.hint">裁切只影响显示与批注视口，不会修改原 PDF 文件。<br/>“绘制裁切矩形”在上方“所有页 / 仅当前页”范围内应用，绘制时可将鼠标移到页面上下边缘自动滚动，也可用滚轮滚动；自动裁切按文字范围裁去空白，左右各保留约 1 个字符宽度，上下约 1 个字符高度。</div>
+        </div>
+      </div>
+    </div>
+    <div class="tb-spacer"></div>
+    <div class="tb-group">
+      <button id="btn-search" class="btn" data-i18n-title="toolbar.searchTitle" data-i18n="toolbar.search" title="搜索 PDF / EPUB 文字、批注与笔记">搜索</button>
+      <button id="btn-hidpi" class="btn" data-i18n-title="toolbar.hiDpiTitle" data-i18n="toolbar.hiDpi" title="高分屏高清渲染：按屏幕像素密度（至少 2x、最高 4x）渲染页面，提升高分屏清晰度">高分屏</button>
+      <button id="btn-toggle-panel" class="btn" data-i18n-title="toolbar.panelTitle" data-i18n="toolbar.panel" title="显示/隐藏批注与笔记面板">笔记面板</button>
+      <div class="lang-wrap" id="lang-wrap">
+        <button id="btn-lang" class="btn" data-i18n-title="toolbar.langTitle" title="切换界面语言">中文 ▾</button>
+        <div id="lang-menu" class="lang-menu" hidden>
+          <button class="lang-item" data-lang="zh" type="button">中文</button>
+          <button class="lang-item" data-lang="en" type="button">English</button>
+        </div>
+      </div>
+      <button id="btn-about" class="btn" data-i18n-title="toolbar.aboutTitle" data-i18n="toolbar.about" title="关于 PDFEpubNote">关于</button>
+    </div>
+  </header>
+
+  <nav class="tab-bar" id="tab-bar">
+    <div class="tab-list" id="tab-list"></div>
+    <button id="tab-add" class="tab-add-btn" data-i18n-title="tab.addTitle" title="打开新的页面（PDF 或 Markdown 笔记）">+</button>
+  </nav>
+
+  <main class="workspace" id="workspace">
+    <section class="pdf-pane" id="pdf-pane">
+      <div class="pdf-scroll" id="pdf-scroll">
+        <div class="pdf-pages" id="pdf-pages"></div>
+      </div>
+      <div class="empty-state" id="empty-state">
+        <div class="empty-card">
+          <div class="empty-logo">PEN</div>
+          <h1>PDFEpubNote</h1>
+          <p data-i18n-html="empty.desc">阅读 PDF 与 EPUB、选择文字高亮与批注，分屏记录 Markdown 笔记。<br/>批注保存在文件旁的独立 JSON 文件中，不修改原文件。</p>
+          <div class="empty-actions">
+            <button id="btn-open-empty" class="btn primary large" data-i18n="empty.openPdf">打开 PDF 文件</button>
+            <button id="btn-open-epub-empty" class="btn large" data-i18n="empty.openEpub">打开 EPUB 电子书</button>
+            <button id="btn-open-note-empty" class="btn large" data-i18n="empty.openNote">打开 Markdown 笔记</button>
+          </div>
+          <div class="recent-section" id="recent-section" hidden>
+            <div class="recent-title" data-i18n="recent.title">最近打开</div>
+            <div class="recent-list" id="recent-list"></div>
+            <div class="recent-hint" data-i18n="recent.hint">右键点击历史记录可移除该条目</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div class="splitter" id="splitter"></div>
+
+    <aside class="side-panel" id="side-panel">
+      <div class="panel-tabs">
+        <button class="panel-tab active" data-tab="annotations" data-i18n="panel.annotations">批注</button>
+        <button class="panel-tab" data-tab="notes" data-i18n="panel.notes">笔记</button>
+        <button id="btn-toggle-layout" class="panel-layout-btn" title="切换为上下分屏">上下分屏</button>
+        <button id="btn-swap-panel" class="panel-layout-btn" title="交换 PDF 与批注/笔记面板的左右位置">左右互换</button>
+      </div>
+      <div class="panel-body" id="tab-annotations">
+        <div class="ann-toolbar">
+          <label class="font-size-wrap ann-font-size-wrap" data-i18n-title="ann.fontSizeTitle" title="批注文字字号大小"><span data-i18n="ann.fontSize">批注字号</span>
+            <select class="ann-font-size-select" id="ann-font-size">${FONT_OPTIONS_HTML}</select>
+          </label>
+        </div>
+        <div id="ann-list" class="ann-list"></div>
+        <div id="ann-empty" class="ann-empty" data-i18n-html="ann.empty">
+          还没有批注。<br/>拖选 PDF 文字后点击工具栏“高亮”或右键可高亮/添加批注，也可在工具栏选择矩形、画笔工具在页面上操作。
+        </div>
+      </div>
+      <div class="panel-body notes-body" id="tab-notes" hidden>
+        <div class="notes-toolbar">
+          <button id="btn-insert-ann" class="btn small" data-i18n-title="notes.insertAnnTitle" data-i18n="notes.insertAnn" title="把当前批注以 Markdown 列表插入笔记光标处">插入批注摘要</button>
+          <label class="font-size-wrap" data-i18n-title="notes.fontSizeTitle" title="Markdown 笔记字体大小"><span data-i18n="notes.fontSize">字号</span>
+            <select class="note-font-size-select" id="note-font-size">${FONT_OPTIONS_HTML}</select>
+          </label>
+          <button class="btn small note-swap-btn" id="notes-swap-order" data-i18n-title="notes.swapTitle" title="交换 Markdown 编辑区与预览区位置">交换位置</button>
+          <button class="btn small note-preview-btn" id="notes-preview-toggle" data-i18n-title="notes.hidePreviewTitle" title="隐藏 Markdown 预览窗格">隐藏预览</button>
+          <button class="btn small note-whitespace-btn" id="notes-whitespace-toggle" data-i18n="notes.whitespace" title="渲染空白：显示空格（·）、制表符（→）和换行符（↵）">渲染空白</button>
+          <button class="btn small note-line-numbers-btn" id="notes-line-numbers-toggle" data-i18n="notes.lineNumbers" title="显示 Markdown 编辑器行号">行号</button>
+        </div>
+        <div class="notes-live">
+          <div class="md-editor-shell" data-editor-shell>
+            <div class="md-editor-area">
+              <textarea id="notes-editor" class="notes-editor" data-i18n-placeholder="notes.pdfPlaceholder" placeholder="在这里用 Markdown / 纯文本记录笔记…&#10;&#10;下方会实时渲染格式，笔记自动保存到 PDF 旁边的 .notes.md 文件。"></textarea>
+              <div class="md-editor-mirror" aria-hidden="true"><div class="md-editor-mirror-content"></div></div>
+              <div class="md-editor-gutter" aria-hidden="true"><div class="md-editor-gutter-content"></div></div>
+            </div>
+          </div>
+          <div class="notes-split" id="notes-split" data-i18n-title="notes.splitTitle" title="拖动调整编辑/预览区域大小"></div>
+          <div id="notes-preview" class="markdown-body"></div>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <section class="note-workspace" id="note-workspace" hidden>
+    <div class="note-workspace-header">
+      <span class="note-workspace-title" id="note-workspace-title" data-i18n="noteTab.title">Markdown 笔记</span>
+      <label class="font-size-wrap" data-i18n-title="notes.fontSizeTitle" title="Markdown 笔记字体大小"><span data-i18n="notes.fontSize">字号</span>
+        <select class="note-font-size-select" id="note-tab-font-size">${FONT_OPTIONS_HTML}</select>
+      </label>
+      <button class="btn small note-swap-btn" id="note-swap-order" data-i18n-title="notes.swapTitle" title="交换 Markdown 编辑区与预览区位置">交换位置</button>
+      <button class="btn small note-preview-btn" id="note-tab-preview-toggle" data-i18n-title="notes.hidePreviewTitle" title="隐藏 Markdown 预览窗格">隐藏预览</button>
+      <button class="btn small note-whitespace-btn" id="note-tab-whitespace-toggle" data-i18n="notes.whitespace" title="渲染空白：显示空格（·）、制表符（→）和换行符（↵）">渲染空白</button>
+      <button class="btn small note-line-numbers-btn" id="note-tab-line-numbers-toggle" data-i18n="notes.lineNumbers" title="显示 Markdown 编辑器行号">行号</button>
+    </div>
+    <div class="note-workspace-body">
+      <div class="md-editor-shell" data-editor-shell>
+        <div class="md-editor-area">
+          <textarea id="note-tab-editor" class="note-tab-editor" data-i18n-placeholder="noteTab.placeholder" placeholder="在这里用 Markdown 记录笔记，右侧会实时渲染格式…"></textarea>
+          <div class="md-editor-mirror" aria-hidden="true"><div class="md-editor-mirror-content"></div></div>
+          <div class="md-editor-gutter" aria-hidden="true"><div class="md-editor-gutter-content"></div></div>
+        </div>
+      </div>
+      <div class="note-tab-splitter" id="note-tab-splitter" data-i18n-title="notes.splitTitle" title="拖动调整编辑/预览区域大小"></div>
+      <div id="note-tab-preview" class="markdown-body note-tab-preview"></div>
+    </div>
+  </section>
+
+  <section class="epub-workspace" id="epub-workspace" hidden>
+    <div class="workspace epub-split" id="epub-workspace-main">
+      <div class="epub-reader-pane" id="epub-reader-pane">
+        <div class="epub-header">
+          <span class="epub-header-title" id="epub-header-title" data-i18n="epub.title">EPUB 电子书</span>
+          <div class="epub-controls">
+            <label class="epub-control" data-i18n-title="epub.fontFamilyTitle" title="电子书字体"><span data-i18n="epub.fontFamily">字体</span>
+              <select id="epub-font-family">${EPUB_FONT_FAMILY_OPTIONS_HTML}</select>
+            </label>
+            <label class="epub-control" data-i18n-title="epub.fontSizeTitle" title="电子书字号"><span data-i18n="epub.fontSize">字号</span>
+              <select id="epub-font-size">${EPUB_FONT_OPTIONS_HTML}</select>
+            </label>
+            <label class="epub-control" data-i18n-title="epub.lineHeightTitle" title="行间距（1 到 2 倍）"><span data-i18n="epub.lineHeight">行距</span>
+              <input id="epub-line-height" type="range" min="1" max="2" step="0.1" value="1.6" />
+              <span id="epub-line-height-value">1.6x</span>
+            </label>
+            <label class="epub-control" data-i18n-title="epub.marginTitle" title="电子书页边距"><span data-i18n="epub.margin">页边距</span>
+              <select id="epub-margin">
+                <option value="24" data-i18n="epub.margin24">窄（24px）</option>
+                <option value="48" data-i18n="epub.margin48">适中（48px）</option>
+                <option value="72" data-i18n="epub.margin72">宽（72px）</option>
+                <option value="96" data-i18n="epub.margin96">超宽（96px）</option>
+              </select>
+            </label>
+          </div>
+        </div>
+        <div class="epub-reader" id="epub-reader">
+          <div class="epub-content" id="epub-content"></div>
+        </div>
+      </div>
+      <div class="splitter" id="epub-splitter"></div>
+      <aside class="side-panel" id="epub-side-panel">
+        <div class="panel-tabs">
+          <button class="panel-tab active" data-epub-tab="annotations" data-i18n="panel.annotations">批注</button>
+          <button class="panel-tab" data-epub-tab="notes" data-i18n="panel.notes">笔记</button>
+          <button id="epub-btn-toggle-layout" class="panel-layout-btn" title="切换为上下分屏">上下分屏</button>
+          <button id="epub-btn-swap-panel" class="panel-layout-btn" title="交换 EPUB 与批注/笔记面板的左右位置">左右互换</button>
+        </div>
+        <div class="panel-body" id="epub-tab-annotations">
+          <div class="ann-toolbar">
+            <label class="font-size-wrap ann-font-size-wrap" data-i18n-title="ann.fontSizeTitle" title="批注文字字号大小"><span data-i18n="ann.fontSize">批注字号</span>
+              <select class="ann-font-size-select" id="epub-ann-font-size">${FONT_OPTIONS_HTML}</select>
+            </label>
+          </div>
+          <div id="epub-ann-list" class="ann-list"></div>
+          <div id="epub-ann-empty" class="ann-empty" data-i18n-html="epub.annEmpty">
+            还没有批注。<br/>在 EPUB 正文中拖选文字后点击工具栏“高亮”或右键，可高亮或添加批注。
+          </div>
+        </div>
+        <div class="panel-body notes-body" id="epub-tab-notes" hidden>
+          <div class="notes-toolbar">
+            <button id="epub-btn-insert-ann" class="btn small" data-i18n-title="notes.insertAnnTitle" data-i18n="notes.insertAnn" title="把当前批注以 Markdown 列表插入笔记光标处">插入批注摘要</button>
+            <label class="font-size-wrap" data-i18n-title="notes.fontSizeTitle" title="Markdown 笔记字体大小"><span data-i18n="notes.fontSize">字号</span>
+              <select class="note-font-size-select" id="epub-note-font-size">${FONT_OPTIONS_HTML}</select>
+            </label>
+            <button class="btn small note-swap-btn" id="epub-notes-swap-order" data-i18n-title="notes.swapTitle" title="交换 Markdown 编辑区与预览区位置">交换位置</button>
+            <button class="btn small note-preview-btn" id="epub-notes-preview-toggle" data-i18n-title="notes.hidePreviewTitle" title="隐藏 Markdown 预览窗格">隐藏预览</button>
+            <button class="btn small note-whitespace-btn" id="epub-notes-whitespace-toggle" data-i18n="notes.whitespace" title="渲染空白：显示空格（·）、制表符（→）和换行符（↵）">渲染空白</button>
+            <button class="btn small note-line-numbers-btn" id="epub-notes-line-numbers-toggle" data-i18n="notes.lineNumbers" title="显示 Markdown 编辑器行号">行号</button>
+          </div>
+          <div class="notes-live">
+            <div class="md-editor-shell" data-editor-shell>
+              <div class="md-editor-area">
+                <textarea id="epub-notes-editor" class="notes-editor" data-i18n-placeholder="notes.epubPlaceholder" placeholder="在这里用 Markdown 记录 EPUB 笔记…&#10;&#10;下方会实时渲染格式，笔记自动保存到 EPUB 旁边的 .notes.md 文件。"></textarea>
+                <div class="md-editor-mirror" aria-hidden="true"><div class="md-editor-mirror-content"></div></div>
+                <div class="md-editor-gutter" aria-hidden="true"><div class="md-editor-gutter-content"></div></div>
+              </div>
+            </div>
+            <div class="notes-split" id="epub-notes-split" data-i18n-title="notes.splitTitle" title="拖动调整编辑/预览区域大小"></div>
+            <div id="epub-notes-preview" class="markdown-body"></div>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <footer class="status-bar" id="status-bar">
+    <div class="status-left">
+      <button id="btn-toc" class="status-btn status-toc-btn" data-i18n-title="status.tocTitle" data-i18n="status.toc" title="打开目录" hidden>目录</button>
+    </div>
+    <div class="status-center">
+      <div class="status-group" id="status-page-nav">
+        <button id="btn-prev-page" class="status-btn" data-i18n-title="status.prevPageTitle" title="上一页">‹</button>
+        <span class="status-page"><span data-i18n="status.pagePrefix">第</span> <input id="status-page-input" type="number" min="1" value="1" data-i18n-title="status.pageInputTitle" title="输入页码并回车跳转" /> / <span id="status-page-total">0</span> <span data-i18n="status.pageSuffix">页</span></span>
+        <button id="btn-next-page" class="status-btn" data-i18n-title="status.nextPageTitle" title="下一页">›</button>
+      </div>
+    </div>
+    <div class="status-right">
+      <button id="btn-toggle-epub-toolbar" class="status-btn status-toolbar-toggle" title="隐藏或显示 EPUB 页面工具栏" hidden>隐藏EPUB工具栏</button>
+      <button id="btn-toggle-toolbar" class="status-btn status-toolbar-toggle" data-i18n-title="status.toolbarToggleTitle" title="隐藏或显示顶部工具栏">隐藏工具栏</button>
+    </div>
+  </footer>
+
+  <div id="toc-popover" class="toc-popover" hidden>
+    <div class="toc-header">
+      <span class="toc-title" data-i18n="toc.title">目录</span>
+      <button id="toc-close" class="toc-close" data-i18n-title="common.close" title="关闭">×</button>
+    </div>
+    <div id="toc-list" class="toc-list"></div>
+  </div>
+
+  <div id="about-overlay" class="about-overlay" hidden>
+    <div class="about-dialog" role="dialog" aria-modal="true" data-i18n-aria-label="about.aria" aria-label="关于 PDFEpubNote">
+      <div class="about-header">
+        <span class="about-logo">PEN</span>
+        <div class="about-title-wrap">
+          <div class="about-name">PDFEpubNote</div>
+          <div class="about-version" data-i18n="about.version">版本 1.0.1</div>
+        </div>
+        <button id="about-close-x" class="about-close" data-i18n-title="common.close" title="关闭">×</button>
+      </div>
+      <div class="about-body">
+        <p data-i18n="about.desc1">PDF 阅读与笔记软件：支持文字选择高亮与批注、区域批注、边距裁切与按文字自动裁切、左右/上下分屏批注与笔记、Markdown 实时预览与多文档标签。</p>
+        <p data-i18n="about.desc2">支持 EPUB 电子书阅读：可调整字体、字号、1–2 倍行间距与页边距，并提供与 PDF 相同的批注与笔记面板。</p>
+        <p class="about-autosave" data-i18n="about.autosave">一切笔记都是自动保存</p>
+        <p class="about-storage"><span data-i18n="about.storagePrefix">新建 Markdown 笔记保存路径：</span><code id="about-notes-path">用户文档文件夹\\pdf-note\\notes\\</code></p>
+        <p class="about-author" data-i18n="about.author">作者邮箱：854982774@qq.com</p>
+        <div class="about-support">
+          <div class="about-support-title" data-i18n="about.supportTitle">扫码支持作者</div>
+          <p class="about-support-desc" data-i18n="about.supportDesc">如果 PDFEpubNote 对你有帮助，欢迎扫码赞赏支持持续开发。</p>
+          <div class="about-pay-grid">
+            <div class="about-pay-card">
+              <img src="${wechatPayImg}" alt="微信支付收款码" data-i18n-alt="about.wechatPayAlt" />
+              <span class="about-pay-label" data-i18n="about.wechatPay">微信支付</span>
+            </div>
+            <div class="about-pay-card">
+              <img src="${alipayImg}" alt="支付宝收款码" data-i18n-alt="about.alipayAlt" />
+              <span class="about-pay-label" data-i18n="about.alipay">支付宝</span>
+            </div>
+          </div>
+          <p class="about-support-note" data-i18n="about.supportNote">赞赏完全自愿，不影响软件任何功能。</p>
+        </div>
+      </div>
+      <div class="about-footer">
+        <button id="about-close" class="btn primary" data-i18n="about.ok">确定</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="search-panel" class="search-panel" hidden>
+    <div class="search-header">
+      <input id="search-input" class="search-input" type="text" data-i18n-placeholder="search.inputPlaceholder" placeholder="搜索文字、批注与笔记…" autocomplete="off" spellcheck="false" />
+      <button id="search-close" class="search-close" data-i18n-title="search.closeTitle" title="关闭搜索">×</button>
+    </div>
+    <div id="search-scope" class="search-scope"></div>
+    <div id="search-results" class="search-results"></div>
+  </div>
+
+  <div id="context-menu" class="context-menu" hidden></div>
+  <div id="toast" class="toast" hidden></div>
+`;
+
+function $<T extends HTMLElement>(id: string): T {
+  const el = document.getElementById(id);
+  if (!el) throw new Error(`缺少界面元素 #${id}`);
+  return el as T;
+}
+
+applyI18nToDom();
+
+/* ---------------- 全局状态 ---------------- */
+
+let tabs: DocTab[] = [];
+let activeTabId: string | null = null;
+let viewerLoadedPath: string | null = null;
+let tabSeq = 0;
+
+let currentPath: string | null = null;
+let doc: AnnotationDoc = createEmptyDoc("");
+let notesText = "";
+let selectedId: string | null = null;
+let currentTool: Tool = "select";
+let interactionMode: InteractionMode = "text";
+let pendingCrop: { scope: "all" | "page" } | null = null;
+
+interface RecentFile {
+  path: string;
+  kind: RecentFileKind;
+  openedAt: number;
+}
+
+const RECENT_KEY = "pdfnote:recentFiles";
+const MAX_RECENT = 20;
+
+function loadRecentFiles(): RecentFile[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]") as unknown;
+    if (!Array.isArray(raw)) return [];
+    const out: RecentFile[] = [];
+    for (const item of raw) {
+      if (!item || typeof item !== "object") continue;
+      const rec = item as Record<string, unknown>;
+      if (
+        typeof rec.path !== "string" ||
+        (rec.kind !== "pdf" && rec.kind !== "note" && rec.kind !== "epub")
+      ) {
+        continue;
+      }
+      if (out.some((r) => r.path === rec.path)) continue;
+      out.push({ path: rec.path, kind: rec.kind, openedAt: Number(rec.openedAt) || 0 });
+      if (out.length >= MAX_RECENT) break;
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+let recentFiles: RecentFile[] = loadRecentFiles();
+
+function persistRecentFiles(): void {
+  localStorage.setItem(RECENT_KEY, JSON.stringify(recentFiles));
+}
+
+function addRecentFile(path: string, kind: RecentFileKind): void {
+  recentFiles = recentFiles.filter((r) => r.path !== path);
+  recentFiles.unshift({ path, kind, openedAt: Date.now() });
+  if (recentFiles.length > MAX_RECENT) recentFiles.length = MAX_RECENT;
+  persistRecentFiles();
+  renderRecentFiles();
+}
+
+function removeRecentFile(path: string): void {
+  recentFiles = recentFiles.filter((r) => r.path !== path);
+  persistRecentFiles();
+  renderRecentFiles();
+  hideContextMenu();
+}
+
+function renderRecentFiles(): void {
+  const section = $("recent-section");
+  const list = $("recent-list");
+  list.innerHTML = "";
+  if (recentFiles.length === 0) {
+    section.hidden = true;
+    return;
+  }
+  section.hidden = false;
+  for (const item of recentFiles) {
+    const row = document.createElement("div");
+    row.className = "recent-item";
+    row.dataset.path = item.path;
+    row.title = item.path;
+    const badge = document.createElement("span");
+    badge.className = `recent-badge ${item.kind}`;
+    badge.textContent = item.kind === "pdf" ? "PDF" : item.kind === "epub" ? "EPUB" : "MD";
+    const info = document.createElement("div");
+    info.className = "recent-info";
+    const name = document.createElement("div");
+    name.className = "recent-name";
+    name.textContent = baseName(item.path);
+    const pathEl = document.createElement("div");
+    pathEl.className = "recent-path";
+    pathEl.textContent = item.path;
+    info.append(name, pathEl);
+    row.append(badge, info);
+    row.addEventListener("click", () => {
+      if (item.kind === "pdf") void openPdfFromPath(item.path);
+      else if (item.kind === "epub") void openEpubFromPath(item.path);
+      else void openNoteFromPath(item.path);
+    });
+    row.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      showContextMenu(e.clientX, e.clientY, [
+        { label: t("recent.remove"), action: () => removeRecentFile(item.path) },
+      ]);
+    });
+    list.append(row);
+  }
+}
+
+const workspace = $("workspace");
+const noteWorkspace = $("note-workspace");
+const epubWorkspace = $("epub-workspace");
+const epubMain = $("epub-workspace-main");
+const epubSidePanel = $("epub-side-panel");
+const epubNotesEditor = $<HTMLTextAreaElement>("epub-notes-editor");
+const epubNotesPreview = $<HTMLDivElement>("epub-notes-preview");
+let renderedEpubTabId: string | null = null;
+let epubSelection: EpubSelection | null = null;
+const pdfScroll = $<HTMLDivElement>("pdf-scroll");
+const sidePanel = $<HTMLElement>("side-panel");
+const cropPopover = $<HTMLDivElement>("crop-popover");
+const contextMenu = $<HTMLDivElement>("context-menu");
+const toolColorInput = $<HTMLInputElement>("tool-color");
+const annEditor = $<HTMLTextAreaElement>("notes-editor");
+const annPreview = $<HTMLDivElement>("notes-preview");
+const noteTabEditor = $<HTMLTextAreaElement>("note-tab-editor");
+const noteTabPreview = $<HTMLDivElement>("note-tab-preview");
+
+function activeTab(): DocTab | undefined {
+  return tabs.find((t) => t.id === activeTabId);
+}
+function activePdfTab(): PdfTab | undefined {
+  const tab = activeTab();
+  return tab?.kind === "pdf" ? tab : undefined;
+}
+function activeNoteTab(): NoteTab | undefined {
+  const tab = activeTab();
+  return tab?.kind === "note" ? tab : undefined;
+}
+function activeEpubTab(): EpubTab | undefined {
+  const tab = activeTab();
+  return tab?.kind === "epub" ? tab : undefined;
+}
+
+function getMargins(page: number): Margins {
+  return doc.crop.pages[String(page)] ?? doc.crop.default;
+}
+
+let toastTimer = 0;
+function toast(message: string): void {
+  const el = $("toast");
+  el.textContent = message;
+  el.hidden = false;
+  window.clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => {
+    el.hidden = true;
+  }, 2600);
+}
+
+/* ---------------- 静默自动保存 ---------------- */
+
+let annSaveTimer = 0;
+let notesSaveTimer = 0;
+let noteTabSaveTimer = 0;
+let annDirty = false;
+let notesDirty = false;
+let noteTabSaveTarget: NoteTab | null = null;
+
+function scheduleAnnotationsSave(): void {
+  annDirty = true;
+  window.clearTimeout(annSaveTimer);
+  annSaveTimer = window.setTimeout(() => void flushAnnotationsSave(), 250);
+}
+
+async function flushAnnotationsSave(): Promise<void> {
+  window.clearTimeout(annSaveTimer);
+  const path = currentPath;
+  if (!path || !annDirty) return;
+  annDirty = false;
+  try {
+    await saveAnnotations(path, JSON.stringify(doc, null, 2));
+  } catch (err) {
+    annDirty = true;
+    toast(t("toast.saveAnnotationsFailed", { err: String(err) }));
+  }
+}
+
+function scheduleNotesSave(): void {
+  notesDirty = true;
+  window.clearTimeout(notesSaveTimer);
+  notesSaveTimer = window.setTimeout(() => void flushNotesSave(), 400);
+}
+
+async function flushNotesSave(): Promise<void> {
+  window.clearTimeout(notesSaveTimer);
+  const path = currentPath;
+  if (!path || !notesDirty) return;
+  notesDirty = false;
+  try {
+    await saveNotes(path, notesText);
+  } catch (err) {
+    notesDirty = true;
+    toast(t("toast.saveNotesFailed", { err: String(err) }));
+  }
+}
+
+function scheduleNoteTabSave(tab: NoteTab): void {
+  noteTabSaveTarget = tab;
+  window.clearTimeout(noteTabSaveTimer);
+  noteTabSaveTimer = window.setTimeout(() => void flushNoteTabSave(), 400);
+}
+
+async function flushNoteTabSave(): Promise<void> {
+  window.clearTimeout(noteTabSaveTimer);
+  const tab = noteTabSaveTarget;
+  noteTabSaveTarget = null;
+  if (!tab) return;
+  try {
+    if (tab.filePath) {
+      await writeTextFile(tab.filePath, tab.content);
+    } else if (tab.content.trim() === "") {
+      await deleteAppNote(tab.noteId);
+    } else {
+      await saveAppNote(tab.noteId, tab.content);
+    }
+  } catch (err) {
+    toast(t("toast.saveNotesFailed", { err: String(err) }));
+  }
+}
+
+async function flushActiveSaves(): Promise<void> {
+  const tab = activeTab();
+  if (tab?.kind === "pdf" || tab?.kind === "epub") {
+    await flushAnnotationsSave();
+    await flushNotesSave();
+    tab.notesText = notesText;
+  } else if (tab?.kind === "note") {
+    await flushNoteTabSave();
+  }
+}
+
+/* ---------------- 标注模型操作 ---------------- */
+
+function newAnnotationId(): string {
+  if (typeof crypto !== "undefined" && "randomUUID" in crypto) return crypto.randomUUID();
+  return `ann-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function touchAnnotation(id: string, patch: Partial<Annotation>): void {
+  const ann = doc.annotations.find((a) => a.id === id);
+  if (!ann) return;
+  Object.assign(ann, patch, { updatedAt: Date.now() });
+  scheduleAnnotationsSave();
+}
+
+function deleteAnnotation(id: string): void {
+  const index = doc.annotations.findIndex((a) => a.id === id);
+  if (index < 0) return;
+  doc.annotations.splice(index, 1);
+  if (selectedId === id) selectedId = null;
+  scheduleAnnotationsSave();
+  annotator.refreshAll();
+  renderAnnotationList();
+}
+
+function selectAnnotation(id: string | null): void {
+  selectedId = id;
+  if (id) {
+    textSelector.clear();
+    hideContextMenu();
+  }
+  annotator.refreshSelection();
+  highlightSelectedListItem();
+  const ann = id ? doc.annotations.find((a) => a.id === id) : undefined;
+  if (ann && ann.page !== viewer.getCurrentPage()) viewer.scrollToPage(ann.page);
+}
+
+/* ---------------- 视图组件 ---------------- */
+
+let annotator: Annotator;
+let textSelector: TextSelector;
+
+const viewer = new PdfViewer({
+  container: $("pdf-pages"),
+  scrollEl: pdfScroll,
+  getMargins,
+  onBeforeRebuild: () => {
+    annotator.clear();
+    textSelector.resetLayers();
+    hideContextMenu();
+  },
+  onPageRendered: (info) => {
+    annotator.attachPage(info.page, info.host, info.cropW, info.cropH);
+    textSelector.registerPage(info.page, info.cropEl, info.selectEl);
+  },
+  onTextReady: (page, chars) => textSelector.setPageChars(page, chars),
+  onZoomChange: (zoom, fitWidth) => {
+    $("zoom-label").textContent = `${Math.round(zoom * 100)}%`;
+    $("btn-fit").classList.toggle("active", fitWidth);
+  },
+  onPageChange: (page) => {
+    $<HTMLInputElement>("status-page-input").value = String(page);
+    $("crop-page-num").textContent = String(page);
+  },
+});
+
+textSelector = new TextSelector({
+  getMargins,
+  getZoom: (page) => viewer.getZoom(page),
+});
+
+annotator = new Annotator({
+  getAnnotations: () => doc.annotations,
+  addAnnotation: (ann) => {
+    doc.annotations.push(ann);
+    scheduleAnnotationsSave();
+    annotator.refreshAll();
+    renderAnnotationList();
+  },
+  updateAnnotation: (id, patch) => {
+    touchAnnotation(id, patch);
+    annotator.refreshAll();
+    renderAnnotationList();
+  },
+  selectAnnotation: (id) => selectAnnotation(id),
+  getSelectedId: () => selectedId,
+  getColor: () => TOOL_COLORS[currentTool],
+  getMargins,
+  getZoom: (page) => viewer.getZoom(page),
+  onCropRect: (page, rect) => handleCropRectDrawn(page, rect),
+  onBackgroundPointerDown: (page, x, y) => {
+    hideContextMenu();
+    textSelector.begin(page, x, y);
+  },
+  getScrollContainer: () => pdfScroll,
+});
+
+function autoGrow(textarea: HTMLTextAreaElement): void {
+  textarea.style.height = "auto";
+  textarea.style.height = `${Math.min(180, textarea.scrollHeight)}px`;
+}
+
+function renderAnnotationList(): void {
+  const list = $("ann-list");
+  const anns = [...doc.annotations].sort((a, b) => a.page - b.page || a.createdAt - b.createdAt);
+  $("ann-empty").hidden = anns.length > 0;
+  list.innerHTML = "";
+  for (const ann of anns) {
+    const item = document.createElement("div");
+    item.className = "ann-item" + (ann.id === selectedId ? " selected" : "");
+    item.dataset.id = ann.id;
+
+    const head = document.createElement("div");
+    head.className = "ann-item-head";
+    const swatch = document.createElement("span");
+    swatch.className = "ann-swatch";
+    swatch.style.background = ann.color;
+    const meta = document.createElement("span");
+    meta.className = "ann-meta";
+    meta.textContent = t("ann.metaPage", { page: ann.page, type: typeLabel(ann.type) });
+    // 右键批注框标题栏弹出删除命令
+    head.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      showContextMenu(e.clientX, e.clientY, [
+        { label: t("menu.deleteAnnotation"), action: () => deleteAnnotation(ann.id) },
+      ]);
+    });
+    head.append(swatch, meta);
+
+    const textarea = document.createElement("textarea");
+    textarea.className = "ann-text";
+    textarea.rows = 1;
+    textarea.placeholder = ann.quote ? t("ann.placeholderNote") : t("ann.placeholderOptional");
+    textarea.value = ann.text;
+    textarea.addEventListener("input", () => {
+      touchAnnotation(ann.id, { text: textarea.value });
+      autoGrow(textarea);
+    });
+    textarea.addEventListener("click", (e) => e.stopPropagation());
+    textarea.addEventListener("mousedown", (e) => e.stopPropagation());
+    textarea.addEventListener("focus", () => {
+      if (selectedId !== ann.id) selectAnnotation(ann.id);
+    });
+
+    item.addEventListener("click", () => selectAnnotation(ann.id));
+    item.append(head);
+    if (ann.quote) {
+      const quote = document.createElement("div");
+      quote.className = "ann-quote";
+      quote.textContent = ann.quote;
+      quote.title = ann.quote;
+      item.append(quote);
+    }
+    item.append(textarea);
+    list.append(item);
+  }
+  for (const ta of list.querySelectorAll<HTMLTextAreaElement>(".ann-text")) autoGrow(ta);
+  highlightSelectedListItem();
+}
+
+function highlightSelectedListItem(): void {
+  for (const el of $("ann-list").querySelectorAll<HTMLElement>(".ann-item")) {
+    el.classList.toggle("selected", el.dataset.id === selectedId);
+  }
+}
+
+function focusAnnotationText(id: string): void {
+  const item = $("ann-list").querySelector<HTMLElement>(`.ann-item[data-id="${CSS.escape(id)}"]`);
+  const textarea = item?.querySelector<HTMLTextAreaElement>(".ann-text");
+  if (!item || !textarea) return;
+  item.scrollIntoView({ block: "nearest" });
+  textarea.focus();
+  autoGrow(textarea);
+}
+
+/* ---------------- 字体大小 ---------------- */
+
+function applyFontSize(size: number): void {
+  const value = FONT_SIZES.includes(size) ? size : 13;
+  document.documentElement.style.setProperty("--note-font-size", `${value}px`);
+  for (const sel of document.querySelectorAll<HTMLSelectElement>(".note-font-size-select")) {
+    sel.value = String(value);
+  }
+  localStorage.setItem(FONT_SIZE_KEY, String(value));
+  refreshAllMarkdownEditorOverlays(true);
+}
+
+for (const sel of document.querySelectorAll<HTMLSelectElement>(".note-font-size-select")) {
+  sel.addEventListener("change", () => applyFontSize(Number(sel.value)));
+}
+
+const ANN_FONT_SIZE_KEY = "pdfnote:annFontSize";
+
+/** 批注页文字字号设置（PDF / EPUB 批注面板共用） */
+function applyAnnFontSize(size: number): void {
+  const value = FONT_SIZES.includes(size) ? size : 13;
+  document.documentElement.style.setProperty("--ann-font-size", `${value}px`);
+  for (const sel of document.querySelectorAll<HTMLSelectElement>(".ann-font-size-select")) {
+    sel.value = String(value);
+  }
+  localStorage.setItem(ANN_FONT_SIZE_KEY, String(value));
+  for (const ta of document.querySelectorAll<HTMLTextAreaElement>(".ann-text")) autoGrow(ta);
+}
+
+for (const sel of document.querySelectorAll<HTMLSelectElement>(".ann-font-size-select")) {
+  sel.addEventListener("change", () => applyAnnFontSize(Number(sel.value)));
+}
+
+/* ---------------- 工具栏与模式 ---------------- */
+
+function syncCursorClasses(): void {
+  const isSelect = currentTool === "select";
+  const browseActive = interactionMode === "browse" && isSelect;
+  const textSelectActive = interactionMode === "text" && isSelect;
+  pdfScroll.classList.toggle("browse-mode", browseActive);
+  pdfScroll.classList.toggle("select-text-mode", textSelectActive);
+}
+
+function updateToolbarState(): void {
+  $<HTMLButtonElement>("btn-close-file").disabled = !activeTab();
+}
+
+/** 根据当前标签与模式刷新 PDF 专用工具栏控件的可用状态 */
+function refreshToolbarDisabled(): void {
+  const pdfActive = !!activePdfTab();
+  const epubActive = !!activeEpubTab();
+  for (const btn of document.querySelectorAll<HTMLButtonElement>(".tool-btn")) {
+    const tool = btn.dataset.tool as Tool;
+    if (tool === "highlight") {
+      // PDF：文本选择模式下可用、浏览模式下不可用；EPUB：文本选择模式下可用
+      btn.disabled = pdfActive
+        ? interactionMode === "browse"
+        : !(epubActive && interactionMode === "text");
+    } else {
+      btn.disabled = !pdfActive;
+    }
+  }
+  const selector = ".mode-btn, #btn-zoom-in, #btn-zoom-out, #btn-fit, #btn-hidpi, #btn-crop";
+  for (const el of document.querySelectorAll<HTMLButtonElement>(selector)) {
+    el.disabled = !pdfActive;
+  }
+  $<HTMLButtonElement>("btn-toggle-panel").disabled = !(pdfActive || epubActive);
+  toolColorInput.disabled = !pdfActive || currentTool === "select" || currentTool === "crop";
+}
+
+function setTool(tool: Tool): void {
+  if (tool === "highlight" && interactionMode === "browse") return;
+  currentTool = tool;
+  if (tool !== "crop" && pendingCrop) pendingCrop = null;
+  annotator.setTool(tool);
+  for (const btn of document.querySelectorAll<HTMLButtonElement>(".tool-btn")) {
+    btn.classList.toggle("active", btn.dataset.tool === tool);
+  }
+  toolColorInput.value = TOOL_COLORS[tool];
+  if (tool !== "select") {
+    textSelector.clear();
+    hideContextMenu();
+  }
+  syncCursorClasses();
+  refreshToolbarDisabled();
+}
+
+function setInteractionMode(mode: InteractionMode): void {
+  interactionMode = mode;
+  for (const btn of document.querySelectorAll<HTMLButtonElement>(".mode-btn")) {
+    btn.classList.toggle("active", btn.dataset.mode === mode);
+  }
+  annotator.setBrowseMode(mode === "browse");
+  if (mode === "browse") {
+    // 浏览模式下不可使用高亮工具
+    if (currentTool === "highlight") setTool("select");
+    textSelector.clear();
+    hideContextMenu();
+  }
+  pdfScroll.classList.remove("panning");
+  syncCursorClasses();
+  refreshToolbarDisabled();
+}
+
+for (const btn of document.querySelectorAll<HTMLButtonElement>(".tool-btn")) {
+  btn.addEventListener("click", () => {
+    const tool = btn.dataset.tool as Tool;
+    if (activeEpubTab()) {
+      if (tool === "highlight") {
+        if (interactionMode === "browse") return;
+        if (getEpubSelection()) createEpubAnnotation(false);
+        else toast(t("notes.selectTextFirst"));
+      }
+      return;
+    }
+    if (tool === "highlight") {
+      if (interactionMode === "browse") return;
+      // 文本选择模式下选中文字后点击高亮按钮：直接高亮所选文字
+      if (activePdfTab() && textSelector.getSelection()) {
+        createTextAnnotation(false);
+        return;
+      }
+    }
+    setTool(tool);
+  });
+}
+for (const btn of document.querySelectorAll<HTMLButtonElement>(".mode-btn")) {
+  btn.addEventListener("click", () => {
+    const mode = btn.dataset.mode as InteractionMode;
+    if (mode === "browse") setTool("select");
+    setInteractionMode(mode);
+  });
+}
+toolColorInput.addEventListener("input", () => {
+  if (currentTool !== "select" && currentTool !== "crop") TOOL_COLORS[currentTool] = toolColorInput.value;
+});
+
+/* ---------------- 文档选项卡 ---------------- */
+
+function nextTabId(): string {
+  tabSeq++;
+  return `tab-${Date.now().toString(36)}-${tabSeq}`;
+}
+
+function noteTitleFromContent(content: string, filePath: string | null): string {
+  if (filePath) return baseName(filePath);
+  const line = content
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .find((l) => l.length > 0);
+  if (!line) return t("noteTab.untitled");
+  const cleaned = line.replace(/^#+\s*/, "").trim() || line;
+  return cleaned.length > 20 ? `${cleaned.slice(0, 20)}…` : cleaned;
+}
+
+function makeNoteTab(content: string, filePath: string | null, noteId?: string): NoteTab {
+  const id = nextTabId();
+  return {
+    id,
+    kind: "note",
+    title: noteTitleFromContent(content, filePath),
+    filePath,
+    noteId: noteId ?? `note-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+    content,
+  };
+}
+
+function renderTabs(): void {
+  const list = $("tab-list");
+  list.innerHTML = "";
+  for (const tab of tabs) {
+    const el = document.createElement("div");
+    el.className = "doc-tab" + (tab.id === activeTabId ? " active" : "");
+    el.dataset.id = tab.id;
+    el.title =
+      tab.kind === "note" ? tab.filePath ?? t("noteTab.autoSavedHint") : tab.path;
+    const badge = document.createElement("span");
+    const badgeKind = tab.kind === "pdf" ? "pdf" : tab.kind === "note" ? "md" : "epub";
+    badge.className = "doc-tab-badge " + badgeKind;
+    badge.textContent = tab.kind === "pdf" ? "PDF" : tab.kind === "note" ? "MD" : "EPUB";
+    const title = document.createElement("span");
+    title.className = "doc-tab-title";
+    title.textContent = tab.title;
+    el.addEventListener("click", () => void activateTab(tab.id));
+    el.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      showContextMenu(e.clientX, e.clientY, [
+        { label: t("menu.closeTab"), action: () => void closeTab(tab.id) },
+      ]);
+    });
+    el.append(badge, title);
+    list.append(el);
+  }
+  updateToolbarState();
+}
+
+function refreshTabTitle(tab: DocTab): void {
+  const el = $("tab-list").querySelector<HTMLElement>(
+    `.doc-tab[data-id="${CSS.escape(tab.id)}"] .doc-tab-title`,
+  );
+  if (el) el.textContent = tab.title;
+}
+
+function updateStatusBar(): void {
+  const tab = activeTab();
+  const isPdf = tab?.kind === "pdf";
+  const isEpub = tab?.kind === "epub";
+  $("status-page-nav").hidden = !isPdf;
+  $("btn-toc").hidden = !(isPdf || isEpub);
+  $("btn-toggle-epub-toolbar").hidden = !isEpub;
+  if (isPdf) {
+    const page = viewer.getCurrentPage();
+    const input = $<HTMLInputElement>("status-page-input");
+    input.value = String(page);
+    input.max = String(viewer.pageCount);
+    $("status-page-total").textContent = String(viewer.pageCount);
+  }
+}
+
+function showEmptyWorkspace(): void {
+  activeTabId = null;
+  doc = createEmptyDoc("");
+  notesText = "";
+  currentPath = null;
+  selectedId = null;
+  annDirty = false;
+  notesDirty = false;
+  workspace.hidden = false;
+  noteWorkspace.hidden = true;
+  epubWorkspace.hidden = true;
+  closeTocPopover();
+  $("empty-state").hidden = false;
+  $("doc-title").textContent = t("toolbar.docTitleEmpty");
+  $("doc-title").title = t("toolbar.docTitleEmptyTip");
+  cropPopover.hidden = true;
+  annEditor.value = "";
+  renderNotesPreview();
+  renderAnnotationList();
+  refreshToolbarDisabled();
+  renderTabs();
+  renderRecentFiles();
+  updateStatusBar();
+}
+
+async function showPdfTab(tab: PdfTab): Promise<void> {
+  doc = tab.doc;
+  notesText = tab.notesText;
+  currentPath = tab.path;
+  annDirty = false;
+  notesDirty = false;
+  workspace.hidden = false;
+  noteWorkspace.hidden = true;
+  epubWorkspace.hidden = true;
+  $("doc-title").textContent = tab.title;
+  $("doc-title").title = tab.path;
+  cropPopover.hidden = true;
+  $("empty-state").hidden = true;
+  refreshToolbarDisabled();
+  setActiveTab("annotations");
+  setTool("select");
+  setInteractionMode("text");
+  if (viewerLoadedPath !== tab.path) {
+    textSelector.resetDocument();
+    await viewer.load(tab.path);
+    viewerLoadedPath = tab.path;
+  } else {
+    annotator.refreshAll();
+  }
+  $("crop-page-num").textContent = String(viewer.getCurrentPage() || 1);
+  loadNotesIntoUI();
+  renderAnnotationList();
+  updateStatusBar();
+}
+
+/** 将 Markdown 渲染到指定预览容器；开启空白渲染时标记空格、制表符与换行符 */
+function decorateMarkdownWhitespace(root: HTMLElement): void {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const textNodes: Text[] = [];
+  let node: Node | null;
+  while ((node = walker.nextNode())) {
+    const text = node as Text;
+    if (!text.data || text.data.trim() === "") continue;
+    const parent = text.parentElement;
+    if (!parent || parent.closest("pre, code")) continue;
+    textNodes.push(text);
+  }
+  for (const textNode of textNodes) {
+    const data = textNode.data;
+    if (!/[ \t\n]/.test(data)) continue;
+    const frag = document.createDocumentFragment();
+    let buffer = "";
+    const flush = (): void => {
+      if (buffer) {
+        frag.append(document.createTextNode(buffer));
+        buffer = "";
+      }
+    };
+    for (const ch of data) {
+      if (ch === "\r") continue;
+      if (ch === " " || ch === "\t" || ch === "\n") {
+        flush();
+        const mark = document.createElement("span");
+        mark.className =
+          "ws-mark " + (ch === " " ? "ws-space" : ch === "\t" ? "ws-tab" : "ws-newline");
+        mark.dataset.ws = ch === " " ? "·" : ch === "\t" ? "→" : "↵";
+        mark.setAttribute("aria-hidden", "true");
+        frag.appendChild(mark);
+        if (ch === "\n") frag.appendChild(document.createElement("br"));
+      } else {
+        buffer += ch;
+      }
+    }
+    flush();
+    textNode.parentNode?.replaceChild(frag, textNode);
+  }
+}
+
+function renderMarkdownInto(el: HTMLElement, markdown: string): void {
+  const html = marked.parse(markdown, { async: false }) as string;
+  el.innerHTML = DOMPurify.sanitize(html);
+  el.classList.toggle("markdown-whitespace", markdownShowWhitespace);
+  if (markdownShowWhitespace) decorateMarkdownWhitespace(el);
+}
+
+function renderNoteTabPreview(): void {
+  const tab = activeNoteTab();
+  if (!tab) {
+    noteTabPreview.innerHTML = "";
+    return;
+  }
+  renderMarkdownInto(noteTabPreview, tab.content);
+}
+
+function showNoteTab(tab: NoteTab): void {
+  currentPath = null;
+  selectedId = null;
+  workspace.hidden = true;
+  noteWorkspace.hidden = false;
+  epubWorkspace.hidden = true;
+  refreshToolbarDisabled();
+  noteTabEditor.value = tab.content;
+  $("note-workspace-title").textContent = tab.filePath ? baseName(tab.filePath) : tab.title;
+  $("note-workspace-title").title = tab.filePath ?? t("noteTab.autoSavedTitle");
+  renderNoteTabPreview();
+  refreshAllMarkdownEditorOverlays(true);
+  hideContextMenu();
+}
+
+/** EPUB 阅读设置：字体、字号、1–2 倍行间距与页边距 */
+function applyEpubSettings(persist = true): void {
+  const familySel = $<HTMLSelectElement>("epub-font-family");
+  const family = EPUB_FONT_FAMILIES.find((f) => f.value === familySel.value) ?? EPUB_FONT_FAMILIES[0];
+  familySel.value = family.value;
+  const fontSel = $<HTMLSelectElement>("epub-font-size");
+  const picked = Number(fontSel.value);
+  const font = EPUB_FONT_SIZES.includes(picked) ? picked : 18;
+  const lineInput = $<HTMLInputElement>("epub-line-height");
+  let line = Number(lineInput.value);
+  if (!Number.isFinite(line)) line = 1.6;
+  line = Math.min(2, Math.max(1, Math.round(line * 10) / 10));
+  lineInput.value = line.toFixed(1);
+  const marginSel = $<HTMLSelectElement>("epub-margin");
+  let margin = Number(marginSel.value);
+  if (!EPUB_MARGINS.includes(margin)) margin = 48;
+  marginSel.value = String(margin);
+  $("epub-line-height-value").textContent = `${line.toFixed(1)}x`;
+  const content = $("epub-content");
+  content.style.fontFamily = family.css;
+  content.style.fontSize = `${font}px`;
+  content.style.lineHeight = String(line);
+  content.style.padding = `${margin}px`;
+  if (persist) {
+    localStorage.setItem(EPUB_FAMILY_KEY, family.value);
+    localStorage.setItem(EPUB_FONT_KEY, String(font));
+    localStorage.setItem(EPUB_LINE_KEY, String(line));
+    localStorage.setItem(EPUB_MARGIN_KEY, String(margin));
+  }
+}
+
+/* ---------------- EPUB 批注与笔记面板 ---------------- */
+
+function hexToRgba(hex: string, alpha: number): string {
+  const raw = hex.replace("#", "");
+  const full = raw.length === 3 ? raw.split("").map((c) => c + c).join("") : raw;
+  const r = parseInt(full.slice(0, 2), 16);
+  const g = parseInt(full.slice(2, 4), 16);
+  const b = parseInt(full.slice(4, 6), 16);
+  if ([r, g, b].some((v) => Number.isNaN(v))) return hex;
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+function chapterElementOf(node: Node | null): HTMLElement | null {
+  if (!node) return null;
+  const el = node.nodeType === Node.ELEMENT_NODE ? (node as HTMLElement) : node.parentElement;
+  return el?.closest<HTMLElement>(".epub-chapter") ?? null;
+}
+
+/** 读取 EPUB 正文当前选中的文字及其章节内字符偏移 */
+function readEpubSelection(): EpubSelection | null {
+  const sel = window.getSelection();
+  if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return null;
+  const range = sel.getRangeAt(0);
+  const text = range.toString().replace(/\s+/g, " ").trim();
+  if (!text) return null;
+  const startChapter = chapterElementOf(range.startContainer);
+  const endChapter = chapterElementOf(range.endContainer);
+  if (!startChapter || !endChapter || startChapter !== endChapter) return null;
+  if (!$("epub-content").contains(startChapter)) return null;
+  const chapter = Number(startChapter.dataset.index);
+  if (!Number.isFinite(chapter)) return null;
+  const preRange = document.createRange();
+  preRange.selectNodeContents(startChapter);
+  preRange.setEnd(range.startContainer, range.startOffset);
+  const start = preRange.toString().length;
+  const endRange = document.createRange();
+  endRange.selectNodeContents(startChapter);
+  endRange.setEnd(range.endContainer, range.endOffset);
+  const end = endRange.toString().length;
+  if (end <= start) return null;
+  return { chapter, start, end, text };
+}
+
+function getEpubSelection(): EpubSelection | null {
+  const live = readEpubSelection();
+  if (live) {
+    epubSelection = live;
+    return live;
+  }
+  return epubSelection;
+}
+
+function wrapTextRange(root: Element, start: number, end: number, ann: Annotation): void {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const nodes: { node: Text; start: number; end: number }[] = [];
+  let pos = 0;
+  let current: Node | null;
+  while ((current = walker.nextNode())) {
+    const textNode = current as Text;
+    const len = textNode.data.length;
+    nodes.push({ node: textNode, start: pos, end: pos + len });
+    pos += len;
+  }
+  if (end > pos) return;
+  for (const item of nodes) {
+    if (item.end <= start || item.start >= end) continue;
+    const from = Math.max(0, start - item.start);
+    const to = Math.min(item.node.data.length, end - item.start);
+    if (to <= from) continue;
+    let target = item.node;
+    if (from > 0) target = target.splitText(from);
+    if (to - from < target.data.length) target.splitText(to - from);
+    const mark = document.createElement("mark");
+    mark.className = "epub-highlight";
+    mark.dataset.annId = ann.id;
+    mark.style.backgroundColor = hexToRgba(ann.color, Math.max(0.25, ann.opacity));
+    target.parentNode?.insertBefore(mark, target);
+    mark.appendChild(target);
+  }
+}
+
+function applyEpubHighlights(content: HTMLElement): void {
+  for (const ann of doc.annotations) {
+    if (!ann.epub) continue;
+    const chapterEl = content.querySelector<HTMLElement>(
+      `.epub-chapter[data-index="${ann.epub.chapter}"]`,
+    );
+    if (!chapterEl) continue;
+    wrapTextRange(chapterEl, ann.epub.start, ann.epub.end, ann);
+  }
+}
+
+function renderEpubContent(tab: EpubTab, preserveScroll: boolean): void {
+  const reader = $("epub-reader");
+  const content = $("epub-content");
+  const scrollTop = preserveScroll ? reader.scrollTop : 0;
+  content.innerHTML = tab.chapters
+    .map((ch, index) => `<section class="epub-chapter" data-index="${index}">${ch.html}</section>`)
+    .join("");
+  applyEpubHighlights(content);
+  reader.scrollTop = scrollTop;
+}
+
+function setEpubPanelTab(tab: "annotations" | "notes"): void {
+  for (const btn of document.querySelectorAll<HTMLButtonElement>(".panel-tab[data-epub-tab]")) {
+    btn.classList.toggle("active", btn.dataset.epubTab === tab);
+  }
+  $("epub-tab-annotations").hidden = tab !== "annotations";
+  $("epub-tab-notes").hidden = tab !== "notes";
+  refreshAllMarkdownEditorOverlays(true);
+}
+
+function highlightEpubSelectedListItem(): void {
+  for (const el of $("epub-ann-list").querySelectorAll<HTMLElement>(".ann-item")) {
+    el.classList.toggle("selected", el.dataset.id === selectedId);
+  }
+}
+
+function selectEpubAnnotation(id: string | null): void {
+  selectedId = id;
+  highlightEpubSelectedListItem();
+  for (const mark of $("epub-content").querySelectorAll<HTMLElement>(".epub-highlight.selected")) {
+    mark.classList.remove("selected");
+  }
+  if (id) {
+    const mark = $("epub-content").querySelector<HTMLElement>(
+      `.epub-highlight[data-ann-id="${CSS.escape(id)}"]`,
+    );
+    if (mark) {
+      mark.classList.add("selected");
+      mark.scrollIntoView({ block: "center", behavior: "smooth" });
+    }
+  }
+}
+
+function renderEpubAnnotationList(): void {
+  const list = $("epub-ann-list");
+  const anns = [...doc.annotations]
+    .filter((a) => a.epub)
+    .sort((a, b) => a.page - b.page || a.createdAt - b.createdAt);
+  $("epub-ann-empty").hidden = anns.length > 0;
+  list.innerHTML = "";
+  for (const ann of anns) {
+    const item = document.createElement("div");
+    item.className = "ann-item" + (ann.id === selectedId ? " selected" : "");
+    item.dataset.id = ann.id;
+
+    const head = document.createElement("div");
+    head.className = "ann-item-head";
+    const swatch = document.createElement("span");
+    swatch.className = "ann-swatch";
+    swatch.style.background = ann.color;
+    const meta = document.createElement("span");
+    meta.className = "ann-meta";
+    meta.textContent = t("ann.metaChapter", { page: ann.page, type: typeLabel(ann.type) });
+    head.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      showContextMenu(e.clientX, e.clientY, [
+        { label: t("menu.deleteAnnotation"), action: () => deleteEpubAnnotation(ann.id) },
+      ]);
+    });
+    head.append(swatch, meta);
+
+    const textarea = document.createElement("textarea");
+    textarea.className = "ann-text";
+    textarea.rows = 1;
+    textarea.placeholder = t("ann.placeholderNote");
+    textarea.value = ann.text;
+    textarea.addEventListener("input", () => {
+      touchAnnotation(ann.id, { text: textarea.value });
+      autoGrow(textarea);
+    });
+    textarea.addEventListener("click", (e) => e.stopPropagation());
+    textarea.addEventListener("mousedown", (e) => e.stopPropagation());
+    textarea.addEventListener("focus", () => {
+      if (selectedId !== ann.id) selectEpubAnnotation(ann.id);
+    });
+
+    item.addEventListener("click", () => selectEpubAnnotation(ann.id));
+    item.append(head);
+    if (ann.quote) {
+      const quote = document.createElement("div");
+      quote.className = "ann-quote";
+      quote.textContent = ann.quote;
+      quote.title = ann.quote;
+      item.append(quote);
+    }
+    item.append(textarea);
+    list.append(item);
+  }
+  for (const ta of list.querySelectorAll<HTMLTextAreaElement>(".ann-text")) autoGrow(ta);
+  highlightEpubSelectedListItem();
+}
+
+function focusEpubAnnotationText(id: string): void {
+  const item = $("epub-ann-list").querySelector<HTMLElement>(
+    `.ann-item[data-id="${CSS.escape(id)}"]`,
+  );
+  const textarea = item?.querySelector<HTMLTextAreaElement>(".ann-text");
+  if (!item || !textarea) return;
+  item.scrollIntoView({ block: "nearest" });
+  textarea.focus();
+  autoGrow(textarea);
+}
+
+function deleteEpubAnnotation(id: string): void {
+  const tab = activeEpubTab();
+  if (!tab) return;
+  const idx = doc.annotations.findIndex((a) => a.id === id);
+  if (idx < 0) return;
+  doc.annotations.splice(idx, 1);
+  if (selectedId === id) selectedId = null;
+  scheduleAnnotationsSave();
+  renderEpubContent(tab, true);
+  renderEpubAnnotationList();
+}
+
+function createEpubAnnotation(withNote: boolean): void {
+  const tab = activeEpubTab();
+  if (!tab) return;
+  const sel = getEpubSelection();
+  if (!sel) {
+    toast(t("notes.selectTextFirst"));
+    return;
+  }
+  const now = Date.now();
+  const ann: Annotation = {
+    id: newAnnotationId(),
+    page: sel.chapter + 1,
+    type: "highlight",
+    x: 0,
+    y: 0,
+    w: 0,
+    h: 0,
+    epub: { chapter: sel.chapter, start: sel.start, end: sel.end },
+    quote: sel.text,
+    color: TOOL_COLORS.highlight,
+    opacity: 0.45,
+    text: "",
+    createdAt: now,
+    updatedAt: now,
+  };
+  doc.annotations.push(ann);
+  selectedId = ann.id;
+  epubSelection = null;
+  window.getSelection()?.removeAllRanges();
+  scheduleAnnotationsSave();
+  renderEpubContent(tab, true);
+  renderEpubAnnotationList();
+  setEpubPanelTab("annotations");
+  if (withNote) focusEpubAnnotationText(ann.id);
+  else {
+    const item = $("epub-ann-list").querySelector<HTMLElement>(
+      `.ann-item[data-id="${CSS.escape(ann.id)}"]`,
+    );
+    item?.scrollIntoView({ block: "nearest" });
+  }
+  hideContextMenu();
+}
+
+function renderEpubNotesPreview(): void {
+  renderMarkdownInto(epubNotesPreview, notesText);
+}
+
+function loadEpubNotesIntoUI(): void {
+  epubNotesEditor.value = notesText;
+  renderEpubNotesPreview();
+  refreshAllMarkdownEditorOverlays(true);
+}
+
+async function copyEpubSelection(): Promise<void> {
+  const sel = getEpubSelection();
+  if (!sel) return;
+  const text = sel.text;
+  hideContextMenu();
+  try {
+    await navigator.clipboard.writeText(text);
+    toast(t("notes.copyDone"));
+    return;
+  } catch {
+    // 回退到 execCommand
+  }
+  const ta = document.createElement("textarea");
+  ta.value = text;
+  ta.style.position = "fixed";
+  ta.style.left = "-9999px";
+  ta.style.top = "0";
+  document.body.appendChild(ta);
+  ta.focus();
+  ta.select();
+  try {
+    const ok = document.execCommand("copy");
+    toast(ok ? t("notes.copyDone") : t("notes.copyFailed"));
+  } catch {
+    toast(t("notes.copyFailed"));
+  }
+  ta.remove();
+}
+
+function showEpubTab(tab: EpubTab): void {
+  doc = tab.doc;
+  notesText = tab.notesText;
+  currentPath = tab.path;
+  annDirty = false;
+  notesDirty = false;
+  selectedId = null;
+  epubSelection = null;
+  workspace.hidden = true;
+  noteWorkspace.hidden = true;
+  epubWorkspace.hidden = false;
+  $("doc-title").textContent = tab.title;
+  $("doc-title").title = tab.path;
+  $("epub-header-title").textContent = tab.title;
+  $("epub-header-title").title = tab.path;
+  setTool("select");
+  setInteractionMode("text");
+  if (renderedEpubTabId !== tab.id) {
+    renderEpubContent(tab, false);
+    renderedEpubTabId = tab.id;
+  }
+  applyEpubSettings(false);
+  loadEpubNotesIntoUI();
+  renderEpubAnnotationList();
+  setEpubPanelTab("annotations");
+  refreshToolbarDisabled();
+  hideContextMenu();
+}
+
+async function activateTab(id: string | null): Promise<void> {
+  if (id === activeTabId) {
+    renderTabs();
+    return;
+  }
+  await flushActiveSaves();
+  const prev = activeTab();
+  if (prev?.kind === "pdf" || prev?.kind === "epub") prev.notesText = notesText;
+  activeTabId = id;
+  epubSelection = null;
+  closeTocPopover();
+  closeSearchPanel();
+  window.getSelection()?.removeAllRanges();
+  selectedId = null;
+  pendingCrop = null;
+  hideContextMenu();
+  textSelector.clear();
+  annotator.refreshSelection();
+  if (!id) {
+    renderTabs();
+    showEmptyWorkspace();
+    return;
+  }
+  const tab = tabs.find((t) => t.id === id);
+  if (!tab) {
+    renderTabs();
+    showEmptyWorkspace();
+    return;
+  }
+  renderTabs();
+  if (tab.kind === "pdf") {
+    await showPdfTab(tab);
+  } else if (tab.kind === "note") {
+    showNoteTab(tab);
+  } else {
+    showEpubTab(tab);
+  }
+  updateToolbarState();
+  updateStatusBar();
+}
+
+async function closeTab(id: string): Promise<void> {
+  const idx = tabs.findIndex((t) => t.id === id);
+  if (idx < 0) return;
+  const tab = tabs[idx];
+  const isActive = id === activeTabId;
+
+  if (noteTabSaveTarget?.id === id) await flushNoteTabSave();
+
+  if (tab.kind === "epub") {
+    if (renderedEpubTabId === tab.id) {
+      renderedEpubTabId = null;
+      $("epub-content").innerHTML = "";
+    }
+    if (epubSelection && activeTabId === tab.id) epubSelection = null;
+    for (const url of tab.blobUrls) URL.revokeObjectURL(url);
+    tab.blobUrls = [];
+  }
+
+  if (isActive) {
+    await flushActiveSaves();
+    if (tab.kind === "note" && tab.content.trim() === "" && !tab.filePath) {
+      await deleteAppNote(tab.noteId).catch((err) => console.error("删除空笔记失败", err));
+    }
+    if (tab.kind === "pdf" && tab.path === viewerLoadedPath) {
+      await viewer.destroyDocument();
+      viewerLoadedPath = null;
+    }
+    tabs.splice(idx, 1);
+    activeTabId = null;
+    textSelector.clear();
+    const next = tabs[Math.min(idx, tabs.length - 1)];
+    if (next) {
+      await activateTab(next.id);
+    } else {
+      renderTabs();
+      showEmptyWorkspace();
+    }
+  } else {
+    if (tab.kind === "note" && tab.content.trim() === "" && !tab.filePath) {
+      await deleteAppNote(tab.noteId).catch((err) => console.error("删除空笔记失败", err));
+    }
+    if (tab.kind === "pdf" && tab.path === viewerLoadedPath) {
+      await viewer.destroyDocument();
+      viewerLoadedPath = null;
+    }
+    tabs.splice(idx, 1);
+    renderTabs();
+    updateStatusBar();
+  }
+}
+
+async function createNewNoteTab(): Promise<void> {
+  const tab = makeNoteTab("", null);
+  tabs.push(tab);
+  await activateTab(tab.id);
+  noteTabEditor.focus();
+}
+
+async function openNoteFile(): Promise<void> {
+  let path: string | null = null;
+  try {
+    path = await pickMarkdownFile();
+  } catch (err) {
+    toast(t("toast.openDialogFailed", { err: String(err) }));
+    return;
+  }
+  if (!path) return;
+  await openNoteFromPath(path);
+}
+
+async function openNoteFromPath(path: string): Promise<void> {
+  const existing = tabs.find((t): t is NoteTab => t.kind === "note" && t.filePath === path);
+  if (existing) {
+    addRecentFile(path, "note");
+    await activateTab(existing.id);
+    return;
+  }
+  try {
+    const content = await readTextFile(path);
+    const tab = makeNoteTab(content, path);
+    tabs.push(tab);
+    await activateTab(tab.id);
+    addRecentFile(path, "note");
+  } catch (err) {
+    toast(t("toast.openNoteFailed", { err: String(err) }));
+  }
+}
+
+async function restoreAppNotes(): Promise<void> {
+  try {
+    const records = await listAppNotes();
+    for (const rec of records) {
+      tabs.push(makeNoteTab(rec.content, null, rec.id));
+    }
+    if (tabs.length > 0) {
+      renderTabs();
+      await activateTab(tabs[0].id);
+    }
+  } catch (err) {
+    console.error("恢复笔记失败", err);
+  }
+}
+
+/* ---------------- 打开 / 关闭 PDF ---------------- */
+
+async function openPdf(): Promise<void> {
+  let path: string | null = null;
+  try {
+    path = await pickPdf();
+  } catch (err) {
+    toast(t("toast.openDialogFailed", { err: String(err) }));
+    return;
+  }
+  if (!path) return;
+  await openPdfFromPath(path);
+}
+
+async function openPdfFromPath(path: string): Promise<void> {
+  const existing = tabs.find((t): t is PdfTab => t.kind === "pdf" && t.path === path);
+  if (existing) {
+    addRecentFile(path, "pdf");
+    await activateTab(existing.id);
+    return;
+  }
+  await flushActiveSaves();
+  let rawAnnotations: string | null = null;
+  let notes = "";
+  try {
+    [rawAnnotations, notes] = await Promise.all([loadAnnotations(path), loadNotes(path)]);
+  } catch (err) {
+    toast(t("toast.openPdfFailed", { err: String(err) }));
+    return;
+  }
+  let parsed: unknown = null;
+  if (rawAnnotations) {
+    try {
+      parsed = JSON.parse(rawAnnotations);
+    } catch {
+      toast(t("toast.annotationParseFailed"));
+    }
+  }
+  const tab: PdfTab = {
+    id: nextTabId(),
+    kind: "pdf",
+    title: baseName(path),
+    path,
+    doc: normalizeDoc(parsed, baseName(path)),
+    notesText: notes,
+  };
+  tabs.push(tab);
+  try {
+    await activateTab(tab.id);
+    addRecentFile(path, "pdf");
+  } catch (err) {
+    console.error(err);
+    toast(t("toast.openPdfFailed", { err: String(err) }));
+    tabs = tabs.filter((t) => t.id !== tab.id) as typeof tabs;
+    if (activeTabId === tab.id) {
+      activeTabId = null;
+      if (tab.path === viewerLoadedPath) {
+        await viewer.destroyDocument();
+        viewerLoadedPath = null;
+      }
+      const next = tabs[tabs.length - 1];
+      if (next) await activateTab(next.id);
+      else showEmptyWorkspace();
+    } else {
+      renderTabs();
+    }
+  }
+}
+
+/* ---------------- 打开 EPUB ---------------- */
+
+async function openEpubFile(): Promise<void> {
+  let path: string | null = null;
+  try {
+    path = await pickEpub();
+  } catch (err) {
+    toast(t("toast.openDialogFailed", { err: String(err) }));
+    return;
+  }
+  if (!path) return;
+  await openEpubFromPath(path);
+}
+
+async function openEpubFromPath(path: string): Promise<void> {
+  const existing = tabs.find((t): t is EpubTab => t.kind === "epub" && t.path === path);
+  if (existing) {
+    addRecentFile(path, "epub");
+    await activateTab(existing.id);
+    return;
+  }
+  try {
+    const [buffer, rawAnnotations, notes] = await Promise.all([
+      readPdf(path),
+      loadAnnotations(path),
+      loadNotes(path),
+    ]);
+    let parsed: unknown = null;
+    if (rawAnnotations) {
+      try {
+        parsed = JSON.parse(rawAnnotations);
+      } catch {
+        toast(t("toast.annotationParseFailed"));
+      }
+    }
+    const book = await parseEpub(new Uint8Array(buffer), baseName(path));
+    const tab: EpubTab = {
+      id: nextTabId(),
+      kind: "epub",
+      title: book.title,
+      path,
+      chapters: book.chapters,
+      toc: book.toc,
+      blobUrls: book.blobUrls,
+      doc: normalizeDoc(parsed, baseName(path)),
+      notesText: notes,
+    };
+    tabs.push(tab);
+    await activateTab(tab.id);
+    addRecentFile(path, "epub");
+  } catch (err) {
+    console.error(err);
+    toast(t("toast.openEpubFailed", { err: String(err) }));
+  }
+}
+
+$("btn-open-empty").addEventListener("click", () => void openPdf());
+$("btn-open-epub-empty").addEventListener("click", () => void openEpubFile());
+$("btn-open-note-empty").addEventListener("click", () => void openNoteFile());
+$("btn-close-file").addEventListener("click", () => {
+  if (activeTabId) void closeTab(activeTabId);
+});
+$("tab-add").addEventListener("click", () => {
+  const rect = $("tab-add").getBoundingClientRect();
+  showContextMenu(rect.left, rect.bottom + 4, [
+    { label: t("menu.openPdf"), action: () => void openPdf() },
+    { label: t("menu.openEpub"), action: () => void openEpubFile() },
+    { label: t("menu.openNote"), action: () => void openNoteFile() },
+    { label: t("menu.newNote"), action: () => void createNewNoteTab() },
+  ]);
+});
+
+noteTabEditor.addEventListener("input", () => {
+  const tab = activeNoteTab();
+  if (!tab) return;
+  tab.content = noteTabEditor.value;
+  tab.title = noteTitleFromContent(tab.content, tab.filePath);
+  $("note-workspace-title").textContent = tab.filePath ? baseName(tab.filePath) : tab.title;
+  refreshTabTitle(tab);
+  renderNoteTabPreview();
+  scheduleNoteTabSave(tab);
+});
+
+$("btn-zoom-in").addEventListener("click", () => viewer.zoomBy(0.15));
+$("btn-zoom-out").addEventListener("click", () => viewer.zoomBy(-0.15));
+$("btn-fit").addEventListener("click", () => viewer.fitToWidth());
+
+/* ---------------- 高分屏高清渲染 ---------------- */
+
+const HIDPI_KEY = "pdfnote:hiDpi";
+function applyHiDpi(enabled: boolean): void {
+  $("btn-hidpi").classList.toggle("active", enabled);
+  viewer.setHiDpi(enabled);
+  localStorage.setItem(HIDPI_KEY, enabled ? "1" : "0");
+}
+applyHiDpi(localStorage.getItem(HIDPI_KEY) === "1");
+$("btn-hidpi").addEventListener("click", () => {
+  const enabled = !$("btn-hidpi").classList.contains("active");
+  applyHiDpi(enabled);
+  toast(enabled ? t("toast.hidpiOn") : t("toast.hidpiOff"));
+});
+
+/* ---------------- EPUB 阅读设置初始化 ---------------- */
+
+const savedEpubFamily = localStorage.getItem(EPUB_FAMILY_KEY) ?? "serif";
+$<HTMLSelectElement>("epub-font-family").value = EPUB_FONT_FAMILIES.some(
+  (f) => f.value === savedEpubFamily,
+)
+  ? savedEpubFamily
+  : "serif";
+const savedEpubFont = Number(localStorage.getItem(EPUB_FONT_KEY));
+$<HTMLSelectElement>("epub-font-size").value = String(
+  EPUB_FONT_SIZES.includes(savedEpubFont) ? savedEpubFont : 18,
+);
+const savedEpubLine = Number(localStorage.getItem(EPUB_LINE_KEY));
+$<HTMLInputElement>("epub-line-height").value = String(
+  Number.isFinite(savedEpubLine) && savedEpubLine >= 1 && savedEpubLine <= 2 ? savedEpubLine : 1.6,
+);
+const savedEpubMargin = Number(localStorage.getItem(EPUB_MARGIN_KEY));
+$<HTMLSelectElement>("epub-margin").value = String(
+  EPUB_MARGINS.includes(savedEpubMargin) ? savedEpubMargin : 48,
+);
+applyEpubSettings(false);
+$("epub-font-family").addEventListener("change", () => applyEpubSettings(true));
+$("epub-font-size").addEventListener("change", () => applyEpubSettings(true));
+$("epub-line-height").addEventListener("input", () => applyEpubSettings(true));
+$("epub-margin").addEventListener("change", () => applyEpubSettings(true));
+$("epub-content").addEventListener("click", (e) => {
+  const target = e.target as HTMLElement;
+  if (target.closest("a")) e.preventDefault();
+});
+$("epub-content").addEventListener("mouseup", () => {
+  if (!activeEpubTab()) return;
+  window.setTimeout(() => {
+    if (activeEpubTab()) epubSelection = readEpubSelection();
+  }, 0);
+});
+$("epub-content").addEventListener("contextmenu", (e) => {
+  if (!activeEpubTab()) return;
+  e.preventDefault();
+  // 在已有 EPUB 批注（高亮标记）上右键：显示删除批注命令
+  const mark = (e.target as HTMLElement).closest<HTMLElement>(".epub-highlight[data-ann-id]");
+  if (mark?.dataset.annId) {
+    const annId = mark.dataset.annId;
+    showContextMenu(e.clientX, e.clientY, [
+      { label: t("menu.deleteAnnotation"), action: () => deleteEpubAnnotation(annId) },
+    ]);
+    return;
+  }
+  const sel = getEpubSelection();
+  if (!sel) {
+    hideContextMenu();
+    return;
+  }
+  showContextMenu(e.clientX, e.clientY, [
+    { label: t("menu.highlightSelection"), action: () => createEpubAnnotation(false) },
+    { label: t("menu.annotateSelection"), action: () => createEpubAnnotation(true) },
+    { label: t("menu.copySelection"), action: () => void copyEpubSelection() },
+  ]);
+});
+for (const btn of document.querySelectorAll<HTMLButtonElement>(".panel-tab[data-epub-tab]")) {
+  btn.addEventListener("click", () =>
+    setEpubPanelTab(btn.dataset.epubTab as "annotations" | "notes"),
+  );
+}
+epubNotesEditor.addEventListener("input", () => {
+  notesText = epubNotesEditor.value;
+  const tab = activeEpubTab();
+  if (tab) tab.notesText = notesText;
+  scheduleNotesSave();
+  renderEpubNotesPreview();
+});
+$("epub-btn-insert-ann").addEventListener("click", () => {
+  const anns = [...doc.annotations]
+    .filter((a) => a.epub)
+    .sort((a, b) => a.page - b.page || a.createdAt - b.createdAt);
+  if (anns.length === 0) {
+    toast(t("epub.noAnn"));
+    return;
+  }
+  const lines: string[] = [];
+  let lastChapter = -1;
+  for (const ann of anns) {
+    if (ann.page !== lastChapter) {
+      lines.push(t("notes.chapterHeading", { page: ann.page }));
+      lastChapter = ann.page;
+    }
+    const raw = ann.text.trim() || ann.quote?.trim() || "";
+    const text = raw.replace(/\s*\n\s*/g, " ");
+    lines.push(
+      `- **${typeLabel(ann.type)}**${text ? `${t("notes.summarySep")}${text}` : ""}`,
+    );
+  }
+  const block = lines.join("\n") + "\n";
+  const start = epubNotesEditor.selectionStart ?? epubNotesEditor.value.length;
+  const end = epubNotesEditor.selectionEnd ?? start;
+  const before = epubNotesEditor.value.slice(0, start);
+  const after = epubNotesEditor.value.slice(end);
+  let prefix = "";
+  if (before.length > 0) {
+    if (!before.endsWith("\n")) prefix = "\n\n";
+    else if (!before.endsWith("\n\n")) prefix = "\n";
+  }
+  epubNotesEditor.value = before + prefix + block + after;
+  notesText = epubNotesEditor.value;
+  const tab = activeEpubTab();
+  if (tab) tab.notesText = notesText;
+  scheduleNotesSave();
+  renderEpubNotesPreview();
+  epubNotesEditor.focus();
+  epubNotesEditor.selectionStart = epubNotesEditor.selectionEnd = (before + prefix + block).length;
+});
+
+function jumpToPage(page: number): void {
+  if (!viewer.hasDocument) return;
+  const num = Math.min(viewer.pageCount, Math.max(1, Math.floor(page) || 1));
+  viewer.scrollToPage(num);
+}
+
+$("btn-prev-page").addEventListener("click", () => {
+  if (viewer.hasDocument) jumpToPage(viewer.getCurrentPage() - 1);
+});
+$("btn-next-page").addEventListener("click", () => {
+  if (viewer.hasDocument) jumpToPage(viewer.getCurrentPage() + 1);
+});
+$("status-page-input").addEventListener("change", () => {
+  if (!viewer.hasDocument) return;
+  const input = $<HTMLInputElement>("status-page-input");
+  jumpToPage(Number(input.value));
+  input.value = String(viewer.getCurrentPage());
+});
+
+function applyToolbarVisibilityLabels(): void {
+  const hidden = document.getElementById("app")!.classList.contains("toolbar-hidden");
+  $("btn-toggle-toolbar").textContent = hidden ? t("status.toolbarShow") : t("status.toolbarHide");
+}
+applyToolbarVisibilityLabels();
+$("btn-toggle-toolbar").addEventListener("click", () => {
+  document.getElementById("app")!.classList.toggle("toolbar-hidden");
+  applyToolbarVisibilityLabels();
+});
+
+$("btn-toggle-panel").addEventListener("click", () => {
+  if (activeEpubTab()) epubMain.classList.toggle("panel-hidden");
+  else workspace.classList.toggle("panel-hidden");
+});
+
+/* ---------------- 文本选择、右键菜单、浏览拖拽 ---------------- */
+
+function hideContextMenu(): void {
+  if (!contextMenu.hidden) contextMenu.hidden = true;
+  if (contextMenu.innerHTML !== "") contextMenu.innerHTML = "";
+}
+
+type MenuEntry = { label: string; action: () => void } | { separator: true };
+
+function showContextMenu(x: number, y: number, items: MenuEntry[]): void {
+  contextMenu.innerHTML = "";
+  for (const item of items) {
+    if ("separator" in item) {
+      const sep = document.createElement("div");
+      sep.className = "context-sep";
+      contextMenu.appendChild(sep);
+      continue;
+    }
+    const btn = document.createElement("button");
+    btn.className = "context-item";
+    btn.textContent = item.label;
+    btn.addEventListener("click", () => {
+      hideContextMenu();
+      item.action();
+    });
+    contextMenu.appendChild(btn);
+  }
+  contextMenu.hidden = false;
+  const rect = contextMenu.getBoundingClientRect();
+  const left = Math.max(4, Math.min(x, window.innerWidth - rect.width - 6));
+  const top = Math.max(4, Math.min(y, window.innerHeight - rect.height - 6));
+  contextMenu.style.left = `${left}px`;
+  contextMenu.style.top = `${top}px`;
+}
+
+function createTextAnnotation(withNote: boolean): void {
+  const sel = textSelector.getSelection();
+  if (!sel || sel.rects.length === 0) {
+    toast(t("notes.dragSelectFirst"));
+    return;
+  }
+  const rects: AnnotationRect[] = sel.rects.map((r) => ({ ...r }));
+  const minX = Math.min(...rects.map((r) => r.x));
+  const minY = Math.min(...rects.map((r) => r.y));
+  const maxX = Math.max(...rects.map((r) => r.x + r.w));
+  const maxY = Math.max(...rects.map((r) => r.y + r.h));
+  const now = Date.now();
+  const ann: Annotation = {
+    id: newAnnotationId(),
+    page: sel.page,
+    type: "highlight",
+    x: minX,
+    y: minY,
+    w: maxX - minX,
+    h: maxY - minY,
+    rects,
+    quote: sel.text,
+    color: TOOL_COLORS.highlight,
+    opacity: 0.38,
+    text: "",
+    createdAt: now,
+    updatedAt: now,
+  };
+  doc.annotations.push(ann);
+  selectedId = ann.id;
+  textSelector.clear();
+  scheduleAnnotationsSave();
+  annotator.refreshAll();
+  renderAnnotationList();
+  setActiveTab("annotations");
+  if (withNote) {
+    focusAnnotationText(ann.id);
+  } else {
+    const item = $("ann-list").querySelector<HTMLElement>(
+      `.ann-item[data-id="${CSS.escape(ann.id)}"]`,
+    );
+    item?.scrollIntoView({ block: "nearest" });
+  }
+  hideContextMenu();
+}
+
+async function copySelectedText(): Promise<void> {
+  const sel = textSelector.getSelection();
+  if (!sel) return;
+  const text = sel.text;
+  hideContextMenu();
+  try {
+    await navigator.clipboard.writeText(text);
+    toast(t("notes.copyDone"));
+    return;
+  } catch {
+    // 回退到 execCommand
+  }
+  const ta = document.createElement("textarea");
+  ta.value = text;
+  ta.style.position = "fixed";
+  ta.style.left = "-9999px";
+  ta.style.top = "0";
+  document.body.appendChild(ta);
+  ta.focus();
+  ta.select();
+  try {
+    const ok = document.execCommand("copy");
+    toast(ok ? t("notes.copyDone") : t("notes.copyFailed"));
+  } catch {
+    toast(t("notes.copyFailed"));
+  }
+  ta.remove();
+}
+
+pdfScroll.addEventListener("contextmenu", (e) => {
+  if (!viewer.hasDocument || !activePdfTab()) return;
+  e.preventDefault();
+  const target = e.target as HTMLElement;
+  const pageEl = target.closest<HTMLElement>(".page-shell");
+  const page = pageEl ? Number(pageEl.dataset.page) : 0;
+
+  // 批注上右键：显示删除批注命令
+  const hitAnn = findAnnotationAt(e.clientX, e.clientY, pageEl);
+  if (hitAnn) {
+    showContextMenu(e.clientX, e.clientY, [
+      { label: t("menu.deleteAnnotation"), action: () => deleteAnnotation(hitAnn.id) },
+    ]);
+    return;
+  }
+
+  let sel = textSelector.getSelection();
+  if (sel && page && sel.page !== page) {
+    textSelector.clear();
+    sel = null;
+  }
+  const items: MenuEntry[] = [];
+  if (sel && page && sel.page === page) {
+    // 选中文字时只显示文本相关命令，不显示模式切换命令
+    items.push({ label: t("menu.highlightSelection"), action: () => createTextAnnotation(false) });
+    items.push({ label: t("menu.annotateSelection"), action: () => createTextAnnotation(true) });
+    items.push({ label: t("menu.copySelection"), action: () => void copySelectedText() });
+  } else {
+    items.push({
+      label: `${interactionMode === "text" ? "✓ " : ""}${t("menu.textMode")}`,
+      action: () => setInteractionMode("text"),
+    });
+    items.push({
+      label: `${interactionMode === "browse" ? "✓ " : ""}${t("menu.browseMode")}`,
+      action: () => {
+        setTool("select");
+        setInteractionMode("browse");
+      },
+    });
+  }
+  showContextMenu(e.clientX, e.clientY, items);
+});
+
+function distanceToSegment(
+  px: number,
+  py: number,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+): number {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  if (dx === 0 && dy === 0) return Math.hypot(px - x1, py - y1);
+  let t = ((px - x1) * dx + (py - y1) * dy) / (dx * dx + dy * dy);
+  t = Math.max(0, Math.min(1, t));
+  return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+}
+
+/** 根据屏幕坐标命中页面上的批注（用于批注右键菜单） */
+function findAnnotationAt(
+  clientX: number,
+  clientY: number,
+  pageEl: HTMLElement | null,
+): Annotation | null {
+  if (!pageEl) return null;
+  const page = Number(pageEl.dataset.page);
+  if (!page) return null;
+  const cropEl = pageEl.querySelector<HTMLElement>(".page-crop");
+  if (!cropEl) return null;
+  const rect = cropEl.getBoundingClientRect();
+  const zoom = viewer.getZoom(page);
+  const m = getMargins(page);
+  const x = (clientX - rect.left) / zoom + m.left;
+  const y = (clientY - rect.top) / zoom + m.top;
+  const list = doc.annotations.filter((a) => a.page === page);
+  for (let i = list.length - 1; i >= 0; i--) {
+    const a = list[i];
+    if (a.type === "highlight" && a.rects && a.rects.length > 0) {
+      const pad = 2;
+      if (
+        a.rects.some(
+          (r) => x >= r.x - pad && x <= r.x + r.w + pad && y >= r.y - pad && y <= r.y + r.h + pad,
+        )
+      ) {
+        return a;
+      }
+    } else if (a.type === "highlight" || a.type === "rect") {
+      const pad = 3;
+      if (x >= a.x - pad && x <= a.x + a.w + pad && y >= a.y - pad && y <= a.y + a.h + pad) {
+        return a;
+      }
+    } else if (a.type === "ink") {
+      const tol = 6;
+      if (x < a.x - tol || x > a.x + a.w + tol || y < a.y - tol || y > a.y + a.h + tol) continue;
+      const pts = a.points ?? [];
+      let near = false;
+      for (let j = 0; j + 3 < pts.length; j += 2) {
+        if (distanceToSegment(x, y, pts[j], pts[j + 1], pts[j + 2], pts[j + 3]) <= tol) {
+          near = true;
+          break;
+        }
+      }
+      if (near || pts.length < 4) return a;
+    }
+  }
+  return null;
+}
+
+document.addEventListener(
+  "mousedown",
+  (e) => {
+    if (contextMenu.hidden) return;
+    if (!contextMenu.contains(e.target as Node)) hideContextMenu();
+  },
+  true,
+);
+window.addEventListener("blur", hideContextMenu);
+window.addEventListener("resize", hideContextMenu);
+pdfScroll.addEventListener("scroll", hideContextMenu, { passive: true });
+
+// 浏览模式：按住左键拖拽页面（滚动容器）
+pdfScroll.addEventListener("mousedown", (e) => {
+  if (e.button !== 0 || interactionMode !== "browse" || currentTool !== "select") return;
+  if (!viewer.hasDocument || !activePdfTab()) return;
+  e.preventDefault();
+  hideContextMenu();
+  const startX = e.clientX;
+  const startY = e.clientY;
+  const startLeft = pdfScroll.scrollLeft;
+  const startTop = pdfScroll.scrollTop;
+  pdfScroll.classList.add("panning");
+  const onMove = (ev: MouseEvent): void => {
+    pdfScroll.scrollLeft = startLeft - (ev.clientX - startX);
+    pdfScroll.scrollTop = startTop - (ev.clientY - startY);
+  };
+  const onUp = (): void => {
+    pdfScroll.classList.remove("panning");
+    window.removeEventListener("mousemove", onMove);
+    window.removeEventListener("mouseup", onUp);
+  };
+  window.addEventListener("mousemove", onMove);
+  window.addEventListener("mouseup", onUp);
+});
+
+/* ---------------- 右侧面板 ---------------- */
+
+function setActiveTab(tab: "annotations" | "notes"): void {
+  for (const btn of document.querySelectorAll<HTMLButtonElement>(".panel-tab")) {
+    btn.classList.toggle("active", btn.dataset.tab === tab);
+  }
+  $("tab-annotations").hidden = tab !== "annotations";
+  $("tab-notes").hidden = tab !== "notes";
+  refreshAllMarkdownEditorOverlays(true);
+}
+
+for (const btn of document.querySelectorAll<HTMLButtonElement>(".panel-tab")) {
+  btn.addEventListener("click", () => setActiveTab(btn.dataset.tab as "annotations" | "notes"));
+}
+
+function renderNotesPreview(): void {
+  renderMarkdownInto(annPreview, notesText);
+}
+
+function loadNotesIntoUI(): void {
+  annEditor.value = notesText;
+  renderNotesPreview();
+  refreshAllMarkdownEditorOverlays(true);
+}
+
+annEditor.addEventListener("input", () => {
+  notesText = annEditor.value;
+  const tab = activePdfTab();
+  if (tab) tab.notesText = notesText;
+  scheduleNotesSave();
+  renderNotesPreview();
+});
+
+$("btn-insert-ann").addEventListener("click", () => {
+  const anns = [...doc.annotations].sort((a, b) => a.page - b.page || a.createdAt - b.createdAt);
+  if (anns.length === 0) {
+    toast(t("ann.pdfInsertEmpty"));
+    return;
+  }
+  const lines: string[] = [];
+  let lastPage = -1;
+  for (const ann of anns) {
+    if (ann.page !== lastPage) {
+      lines.push(t("notes.pageHeading", { page: ann.page }));
+      lastPage = ann.page;
+    }
+    const raw = ann.text.trim() || ann.quote?.trim() || "";
+    const text = raw.replace(/\s*\n\s*/g, " ");
+    lines.push(
+      `- **${typeLabel(ann.type)}**${text ? `${t("notes.summarySep")}${text}` : ""}`,
+    );
+  }
+  const block = lines.join("\n") + "\n";
+  const start = annEditor.selectionStart ?? annEditor.value.length;
+  const end = annEditor.selectionEnd ?? start;
+  const before = annEditor.value.slice(0, start);
+  const after = annEditor.value.slice(end);
+  // 保证摘要块与上文之间有空行，避免 Markdown 标题紧贴列表
+  let prefix = "";
+  if (before.length > 0) {
+    if (!before.endsWith("\n")) prefix = "\n\n";
+    else if (!before.endsWith("\n\n")) prefix = "\n";
+  }
+  annEditor.value = before + prefix + block + after;
+  notesText = annEditor.value;
+  const tab = activePdfTab();
+  if (tab) tab.notesText = notesText;
+  scheduleNotesSave();
+  renderNotesPreview();
+  annEditor.focus();
+  annEditor.selectionStart = annEditor.selectionEnd = (before + prefix + block).length;
+});
+
+/* ---------------- 分屏布局与拖拽 ---------------- */
+
+type PanelOrientation = "horizontal" | "vertical";
+type PanelPosition = "start" | "end";
+
+let panelOrientation: PanelOrientation =
+  localStorage.getItem("pdfnote:panelLayout") === "bottom" ? "vertical" : "horizontal";
+let panelPosition: PanelPosition =
+  localStorage.getItem("pdfnote:panelPosition") === "start" ? "start" : "end";
+let noteOrderReady = false;
+
+function applyPanelLayout(): void {
+  const vertical = panelOrientation === "vertical";
+  for (const ws of [workspace, epubMain]) {
+    ws.classList.toggle("panel-bottom", vertical);
+    ws.classList.toggle("panel-first", panelPosition === "start");
+  }
+  const layoutLabel = vertical ? t("layout.toHorizontal") : t("layout.toVertical");
+  const layoutTitle = vertical
+    ? t("layout.toHorizontalTitle")
+    : t("layout.toVerticalTitle");
+  const swapLabel = vertical ? t("panel.swapVertical") : t("panel.swapHorizontal");
+  const swapTitle = vertical
+    ? t("panel.swapVerticalTitle")
+    : t("panel.swapHorizontalTitle");
+  for (const id of ["btn-toggle-layout", "epub-btn-toggle-layout"]) {
+    const btn = $(id);
+    btn.textContent = layoutLabel;
+    btn.title = layoutTitle;
+  }
+  for (const id of ["btn-swap-panel", "epub-btn-swap-panel"]) {
+    const btn = $(id);
+    btn.textContent = swapLabel;
+    btn.title = swapTitle;
+  }
+  localStorage.setItem("pdfnote:panelLayout", vertical ? "bottom" : "right");
+  localStorage.setItem("pdfnote:panelPosition", panelPosition);
+  if (noteOrderReady) applyNoteOrder();
+}
+
+applyPanelLayout();
+for (const id of ["btn-toggle-layout", "epub-btn-toggle-layout"]) {
+  $(id).addEventListener("click", () => {
+    panelOrientation = panelOrientation === "vertical" ? "horizontal" : "vertical";
+    applyPanelLayout();
+  });
+}
+for (const id of ["btn-swap-panel", "epub-btn-swap-panel"]) {
+  $(id).addEventListener("click", () => {
+    panelPosition = panelPosition === "start" ? "end" : "start";
+    applyPanelLayout();
+  });
+}
+
+const savedPanelWidth = Number(localStorage.getItem("pdfnote:panelWidth"));
+if (Number.isFinite(savedPanelWidth) && savedPanelWidth >= 260 && savedPanelWidth <= 1600) {
+  document.documentElement.style.setProperty("--panel-width", `${savedPanelWidth}px`);
+}
+const savedPanelHeight = Number(localStorage.getItem("pdfnote:panelHeight"));
+if (Number.isFinite(savedPanelHeight) && savedPanelHeight >= 140 && savedPanelHeight <= 900) {
+  document.documentElement.style.setProperty("--panel-height", `${savedPanelHeight}px`);
+}
+
+function attachPanelSplitter(splitterEl: HTMLElement, panelEl: HTMLElement): void {
+  splitterEl.addEventListener("mousedown", (e) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const rect = panelEl.getBoundingClientRect();
+    const vertical = panelOrientation === "vertical";
+    const atStart = panelPosition === "start";
+    const container = splitterEl.closest<HTMLElement>(".workspace") ?? workspace;
+    document.body.classList.add(vertical ? "resizing-y" : "resizing");
+    const onMove = (ev: MouseEvent): void => {
+      if (vertical) {
+        const maxH = Math.max(200, container.getBoundingClientRect().height - 160);
+        const raw = atStart
+          ? rect.height + (ev.clientY - startY)
+          : rect.height - (ev.clientY - startY);
+        const height = Math.min(maxH, Math.max(140, raw));
+        document.documentElement.style.setProperty("--panel-height", `${height}px`);
+        localStorage.setItem("pdfnote:panelHeight", String(Math.round(height)));
+      } else {
+        // 左右布局时允许把批注/笔记面板拖得更宽（仅保留阅读区最小可用宽度）
+        const wsWidth = container.getBoundingClientRect().width;
+        const maxW = Math.max(360, Math.min(1600, wsWidth - 340));
+        const raw = atStart ? rect.width + (ev.clientX - startX) : rect.width - (ev.clientX - startX);
+        const width = Math.min(maxW, Math.max(260, raw));
+        document.documentElement.style.setProperty("--panel-width", `${width}px`);
+        localStorage.setItem("pdfnote:panelWidth", String(Math.round(width)));
+      }
+    };
+    const onUp = (): void => {
+      document.body.classList.remove(vertical ? "resizing-y" : "resizing");
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  });
+}
+attachPanelSplitter($("splitter"), sidePanel);
+attachPanelSplitter($("epub-splitter"), epubSidePanel);
+
+/* Markdown 编辑 / 预览分隔条拖拽与位置交换 */
+const NOTE_ORDER_KEY = "pdfnote:noteOrderFlipped";
+let noteOrderFlipped = localStorage.getItem(NOTE_ORDER_KEY) === "1";
+const NOTE_PREVIEW_KEY = "pdfnote:notePreviewHidden";
+let notePreviewHidden = localStorage.getItem(NOTE_PREVIEW_KEY) === "1";
+const NOTE_WHITESPACE_KEY = "pdfnote:markdownWhitespace";
+let markdownShowWhitespace = localStorage.getItem(NOTE_WHITESPACE_KEY) === "1";
+const NOTE_LINE_NUMBERS_KEY = "pdfnote:markdownLineNumbers";
+let markdownShowLineNumbers = localStorage.getItem(NOTE_LINE_NUMBERS_KEY) === "1";
+let noteTabSplitRatio = 0.5;
+let notesSplitRatio = 0.5;
+
+interface EditorOverlayParts {
+  shell: HTMLElement;
+  mirror: HTMLElement;
+  mirrorContent: HTMLElement;
+  gutter: HTMLElement;
+  gutterContent: HTMLElement;
+}
+
+const MARKDOWN_EDITORS: HTMLTextAreaElement[] = [annEditor, noteTabEditor, epubNotesEditor];
+const annEditorShell = annEditor.closest<HTMLElement>("[data-editor-shell]");
+const noteTabEditorShell = noteTabEditor.closest<HTMLElement>("[data-editor-shell]");
+const epubNotesEditorShell = epubNotesEditor.closest<HTMLElement>("[data-editor-shell]");
+
+function editorOverlayParts(ta: HTMLTextAreaElement): EditorOverlayParts | null {
+  const shell = ta.closest<HTMLElement>("[data-editor-shell]");
+  if (!shell) return null;
+  const mirror = shell.querySelector<HTMLElement>(".md-editor-mirror");
+  const mirrorContent = shell.querySelector<HTMLElement>(".md-editor-mirror-content");
+  const gutter = shell.querySelector<HTMLElement>(".md-editor-gutter");
+  const gutterContent = shell.querySelector<HTMLElement>(".md-editor-gutter-content");
+  if (!mirror || !mirrorContent || !gutter || !gutterContent) return null;
+  return { shell, mirror, mirrorContent, gutter, gutterContent };
+}
+
+/** 逐逻辑行构建编辑区镜像（空白标记）与行号文本，保证换行行号对齐 */
+function renderEditorMirror(
+  ta: HTMLTextAreaElement,
+  mirrorContent: HTMLElement,
+  gutterContent: HTMLElement,
+): void {
+  const lines = ta.value.split("\n");
+  const useWhitespace = markdownShowWhitespace;
+  const useNumbers = markdownShowLineNumbers;
+  const mirrorFrag = document.createDocumentFragment();
+  const gutterFrag = document.createDocumentFragment();
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const lineEl = document.createElement("div");
+    lineEl.className = "ed-line";
+    if (useWhitespace) {
+      let buffer = "";
+      const flush = (): void => {
+        if (buffer) {
+          lineEl.appendChild(document.createTextNode(buffer));
+          buffer = "";
+        }
+      };
+      for (const ch of line) {
+        if (ch === " " || ch === "\t") {
+          flush();
+          const mark = document.createElement("span");
+          mark.className = "ed-ws " + (ch === " " ? "ed-ws-space" : "ed-ws-tab");
+          mark.textContent = ch;
+          mark.setAttribute("aria-hidden", "true");
+          lineEl.appendChild(mark);
+        } else {
+          buffer += ch;
+        }
+      }
+      flush();
+      if (i < lines.length - 1) {
+        const nl = document.createElement("span");
+        nl.className = "ed-ws-newline";
+        nl.textContent = "↵";
+        nl.setAttribute("aria-hidden", "true");
+        lineEl.appendChild(nl);
+      }
+    } else {
+      lineEl.textContent = line;
+    }
+    mirrorFrag.appendChild(lineEl);
+
+    if (useNumbers) {
+      const num = document.createElement("div");
+      num.className = "ed-gutter-line";
+      num.textContent = String(i + 1);
+      gutterFrag.appendChild(num);
+    }
+  }
+
+  mirrorContent.replaceChildren(mirrorFrag);
+  gutterContent.replaceChildren(gutterFrag);
+}
+
+/** 同步编辑区镜像/行号的位置、换行行高与滚动偏移 */
+function layoutMarkdownEditorOverlay(ta: HTMLTextAreaElement, rebuild = false): void {
+  const parts = editorOverlayParts(ta);
+  if (!parts) return;
+  const { mirror, mirrorContent, gutter, gutterContent } = parts;
+  if (ta.getClientRects().length === 0 || ta.clientWidth <= 0) return;
+
+  const active = markdownShowWhitespace || markdownShowLineNumbers;
+  if (!active) {
+    mirrorContent.replaceChildren();
+    gutterContent.replaceChildren();
+    mirrorContent.dataset.ready = "";
+    return;
+  }
+  if (rebuild || mirrorContent.dataset.ready !== "1") {
+    renderEditorMirror(ta, mirrorContent, gutterContent);
+    mirrorContent.dataset.ready = "1";
+  }
+
+  const cs = getComputedStyle(ta);
+  const padTop = parseFloat(cs.paddingTop) || 0;
+  const padBottom = parseFloat(cs.paddingBottom) || 0;
+  const padLeft = parseFloat(cs.paddingLeft) || 0;
+  const padRight = parseFloat(cs.paddingRight) || 0;
+  const borderTop = parseFloat(cs.borderTopWidth) || 0;
+  const borderBottom = parseFloat(cs.borderBottomWidth) || 0;
+  const borderLeft = parseFloat(cs.borderLeftWidth) || 0;
+  const contentWidth = Math.max(0, ta.clientWidth - padLeft - padRight);
+  const contentHeight = Math.max(0, ta.clientHeight - padTop - padBottom);
+
+  mirror.style.left = `${ta.offsetLeft + borderLeft + padLeft}px`;
+  mirror.style.top = `${ta.offsetTop + borderTop + padTop}px`;
+  mirror.style.width = `${contentWidth}px`;
+  mirror.style.height = `${contentHeight}px`;
+
+  gutter.style.left = `${ta.offsetLeft + borderLeft}px`;
+  gutter.style.top = `${ta.offsetTop + borderTop}px`;
+  gutter.style.height = `${Math.max(0, ta.clientHeight - borderTop - borderBottom)}px`;
+  gutterContent.style.paddingTop = `${padTop}px`;
+  gutterContent.style.paddingBottom = `${padBottom}px`;
+
+  const lineEls = mirrorContent.children;
+  const numEls = gutterContent.children;
+  for (let i = 0; i < lineEls.length; i++) {
+    const lineEl = lineEls[i] as HTMLElement;
+    const numEl = numEls[i] as HTMLElement | undefined;
+    if (numEl) numEl.style.height = `${lineEl.getBoundingClientRect().height}px`;
+  }
+
+  mirrorContent.style.transform = `translate(${-ta.scrollLeft}px, ${-ta.scrollTop}px)`;
+  gutterContent.style.transform = `translateY(${-ta.scrollTop}px)`;
+}
+
+function refreshAllMarkdownEditorOverlays(rebuild = true): void {
+  for (const ta of MARKDOWN_EDITORS) layoutMarkdownEditorOverlay(ta, rebuild);
+}
+
+const editorOverlayObserver = new ResizeObserver((entries) => {
+  for (const entry of entries) {
+    const ta = entry.target as HTMLTextAreaElement;
+    layoutMarkdownEditorOverlay(ta, false);
+  }
+});
+for (const ta of MARKDOWN_EDITORS) {
+  ta.addEventListener("input", () => layoutMarkdownEditorOverlay(ta, true));
+  ta.addEventListener("scroll", () => {
+    const parts = editorOverlayParts(ta);
+    if (!parts) return;
+    parts.mirrorContent.style.transform = `translate(${-ta.scrollLeft}px, ${-ta.scrollTop}px)`;
+    parts.gutterContent.style.transform = `translateY(${-ta.scrollTop}px)`;
+  });
+  editorOverlayObserver.observe(ta);
+}
+
+/**
+ * 左右排列的 Markdown（独立笔记标签 / 上下分屏时宽面板）默认预览在左、编辑在右；
+ * 上下排列的 Markdown（左右分屏时的侧栏窄面板）默认编辑在上、预览在下。
+ * noteOrderFlipped 表示用户点击“交换位置”后与上述默认顺序相反。
+ */
+function noteLayoutIsHorizontal(el: HTMLElement): boolean {
+  if (el.classList.contains("note-workspace-body")) return true;
+  return !!el.closest(".workspace")?.classList.contains("panel-bottom");
+}
+
+function noteSwappedFor(horizontal: boolean): boolean {
+  return horizontal ? !noteOrderFlipped : noteOrderFlipped;
+}
+
+function applyNoteTabSplit(ratio: number): void {
+  noteTabSplitRatio = Math.min(0.82, Math.max(0.18, ratio));
+  if (notePreviewHidden) {
+    if (noteTabEditorShell) noteTabEditorShell.style.flex = "1 1 0";
+    noteTabPreview.style.flex = "0 0 0";
+    return;
+  }
+  // ratio 为从窗口起始边算起的第一栏占比；默认左右布局第一栏是预览区
+  const editorRatio = noteSwappedFor(true) ? 1 - noteTabSplitRatio : noteTabSplitRatio;
+  if (noteTabEditorShell) noteTabEditorShell.style.flex = `${editorRatio} 1 0`;
+  noteTabPreview.style.flex = `${1 - editorRatio} 1 0`;
+}
+const savedNoteTabSplit = Number(localStorage.getItem("pdfnote:noteTabSplit"));
+applyNoteTabSplit(Number.isFinite(savedNoteTabSplit) && savedNoteTabSplit > 0 ? savedNoteTabSplit : 0.5);
+
+$("note-tab-splitter").addEventListener("mousedown", (e) => {
+  e.preventDefault();
+  const body = document.querySelector<HTMLElement>(".note-workspace-body");
+  if (!body) return;
+  const rect = body.getBoundingClientRect();
+  document.body.classList.add("resizing");
+  const onMove = (ev: MouseEvent): void => {
+    const ratio = Math.min(0.82, Math.max(0.18, (ev.clientX - rect.left) / Math.max(1, rect.width)));
+    applyNoteTabSplit(ratio);
+    localStorage.setItem("pdfnote:noteTabSplit", String(ratio));
+  };
+  const onUp = (): void => {
+    document.body.classList.remove("resizing");
+    window.removeEventListener("mousemove", onMove);
+    window.removeEventListener("mouseup", onUp);
+  };
+  window.addEventListener("mousemove", onMove);
+  window.addEventListener("mouseup", onUp);
+});
+
+function applyNotesSplit(ratio: number): void {
+  notesSplitRatio = Math.min(0.82, Math.max(0.18, ratio));
+  const horizontal = panelOrientation === "vertical";
+  const editorRatio = noteSwappedFor(horizontal) ? 1 - notesSplitRatio : notesSplitRatio;
+  for (const [preview, shell] of [
+    [annPreview, annEditorShell],
+    [epubNotesPreview, epubNotesEditorShell],
+  ] as [HTMLElement, HTMLElement | null][]) {
+    if (!shell) continue;
+    if (notePreviewHidden) {
+      shell.style.flex = "1 1 0";
+      preview.style.flex = "0 0 0";
+      continue;
+    }
+    shell.style.flex = `${editorRatio} 1 0`;
+    preview.style.flex = `${1 - editorRatio} 1 0`;
+  }
+}
+const savedNotesSplit = Number(localStorage.getItem("pdfnote:notesSplit"));
+applyNotesSplit(Number.isFinite(savedNotesSplit) && savedNotesSplit > 0 ? savedNotesSplit : 0.5);
+
+function attachNotesSplitter(splitterEl: HTMLElement): void {
+  splitterEl.addEventListener("mousedown", (e) => {
+    e.preventDefault();
+    const live = splitterEl.closest<HTMLElement>(".notes-live");
+    if (!live) return;
+    const rect = live.getBoundingClientRect();
+    // 上下分屏（面板在文件下方）时，面板宽而矮，Markdown 编辑/预览改为左右排列，分隔条横向拖动
+    const horizontal = panelOrientation === "vertical";
+    document.body.classList.add(horizontal ? "resizing" : "resizing-y");
+    const onMove = (ev: MouseEvent): void => {
+      const ratio = horizontal
+        ? (ev.clientX - rect.left) / Math.max(1, rect.width)
+        : (ev.clientY - rect.top) / Math.max(1, rect.height);
+      applyNotesSplit(ratio);
+      localStorage.setItem("pdfnote:notesSplit", String(Math.min(0.82, Math.max(0.18, ratio))));
+    };
+    const onUp = (): void => {
+      document.body.classList.remove(horizontal ? "resizing" : "resizing-y");
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  });
+}
+attachNotesSplitter($("notes-split"));
+attachNotesSplitter($("epub-notes-split"));
+
+function applyNoteOrder(): void {
+  for (const el of document.querySelectorAll<HTMLElement>(".notes-live, .note-workspace-body")) {
+    el.classList.toggle("swapped", noteSwappedFor(noteLayoutIsHorizontal(el)));
+  }
+  for (const btn of document.querySelectorAll<HTMLButtonElement>(".note-swap-btn")) {
+    btn.classList.toggle("active", noteOrderFlipped);
+    btn.setAttribute("aria-pressed", noteOrderFlipped ? "true" : "false");
+    btn.title = noteOrderFlipped ? t("notes.swapRestoreTitle") : t("notes.swapTitle");
+  }
+  applyNoteTabSplit(noteTabSplitRatio);
+  applyNotesSplit(notesSplitRatio);
+}
+noteOrderReady = true;
+applyNoteOrder();
+for (const btn of document.querySelectorAll<HTMLButtonElement>(".note-swap-btn")) {
+  btn.addEventListener("click", () => {
+    noteOrderFlipped = !noteOrderFlipped;
+    localStorage.setItem(NOTE_ORDER_KEY, noteOrderFlipped ? "1" : "0");
+    applyNoteOrder();
+  });
+}
+
+function applyNotePreviewVisibility(): void {
+  for (const el of document.querySelectorAll<HTMLElement>(".notes-live, .note-workspace-body")) {
+    el.classList.toggle("preview-hidden", notePreviewHidden);
+  }
+  for (const btn of document.querySelectorAll<HTMLButtonElement>(".note-preview-btn")) {
+    btn.classList.toggle("active", notePreviewHidden);
+    btn.textContent = notePreviewHidden ? t("notes.showPreview") : t("notes.hidePreview");
+    btn.title = notePreviewHidden
+      ? t("notes.showPreviewTitle")
+      : t("notes.hidePreviewTitle");
+  }
+  applyNoteTabSplit(noteTabSplitRatio);
+  applyNotesSplit(notesSplitRatio);
+}
+applyNotePreviewVisibility();
+for (const btn of document.querySelectorAll<HTMLButtonElement>(".note-preview-btn")) {
+  btn.addEventListener("click", () => {
+    notePreviewHidden = !notePreviewHidden;
+    localStorage.setItem(NOTE_PREVIEW_KEY, notePreviewHidden ? "1" : "0");
+    applyNotePreviewVisibility();
+  });
+}
+
+function applyMarkdownWhitespace(): void {
+  for (const btn of document.querySelectorAll<HTMLButtonElement>(".note-whitespace-btn")) {
+    btn.classList.toggle("active", markdownShowWhitespace);
+    btn.setAttribute("aria-pressed", markdownShowWhitespace ? "true" : "false");
+    btn.title = markdownShowWhitespace
+      ? t("notes.whitespaceHideTitle")
+      : t("notes.whitespaceShowTitle");
+  }
+  for (const shell of document.querySelectorAll<HTMLElement>("[data-editor-shell]")) {
+    shell.classList.toggle("whitespace-on", markdownShowWhitespace);
+  }
+  renderNotesPreview();
+  renderEpubNotesPreview();
+  renderNoteTabPreview();
+  refreshAllMarkdownEditorOverlays(true);
+}
+applyMarkdownWhitespace();
+for (const btn of document.querySelectorAll<HTMLButtonElement>(".note-whitespace-btn")) {
+  btn.addEventListener("click", () => {
+    markdownShowWhitespace = !markdownShowWhitespace;
+    localStorage.setItem(NOTE_WHITESPACE_KEY, markdownShowWhitespace ? "1" : "0");
+    applyMarkdownWhitespace();
+  });
+}
+
+function applyMarkdownLineNumbers(): void {
+  for (const btn of document.querySelectorAll<HTMLButtonElement>(".note-line-numbers-btn")) {
+    btn.classList.toggle("active", markdownShowLineNumbers);
+    btn.setAttribute("aria-pressed", markdownShowLineNumbers ? "true" : "false");
+    btn.title = markdownShowLineNumbers
+      ? t("notes.lineNumbersHideTitle")
+      : t("notes.lineNumbersShowTitle");
+  }
+  for (const shell of document.querySelectorAll<HTMLElement>("[data-editor-shell]")) {
+    shell.classList.toggle("line-numbers-on", markdownShowLineNumbers);
+  }
+  refreshAllMarkdownEditorOverlays(true);
+}
+applyMarkdownLineNumbers();
+for (const btn of document.querySelectorAll<HTMLButtonElement>(".note-line-numbers-btn")) {
+  btn.addEventListener("click", () => {
+    markdownShowLineNumbers = !markdownShowLineNumbers;
+    localStorage.setItem(NOTE_LINE_NUMBERS_KEY, markdownShowLineNumbers ? "1" : "0");
+    applyMarkdownLineNumbers();
+  });
+}
+
+/* ---------------- 目录（PDF 书签 / EPUB 目录） ---------------- */
+
+function closeTocPopover(): void {
+  const popover = document.getElementById("toc-popover");
+  if (popover) popover.hidden = true;
+}
+
+function scrollEpubToTocEntry(entry: EpubTocItem): void {
+  if (!activeEpubTab()) return;
+  const section = $("epub-content").querySelector<HTMLElement>(
+    `.epub-chapter[data-index="${entry.chapter}"]`,
+  );
+  if (!section) return;
+  let target: HTMLElement = section;
+  if (entry.anchor) {
+    const anchorEl =
+      section.querySelector<HTMLElement>(`#${CSS.escape(entry.anchor)}`) ??
+      $("epub-content").querySelector<HTMLElement>(`#${CSS.escape(entry.anchor)}`);
+    if (anchorEl) target = anchorEl;
+  }
+  target.scrollIntoView({ block: "start", behavior: "smooth" });
+}
+
+async function openTocPopover(): Promise<void> {
+  const pdfTab = activePdfTab();
+  const epubTab = activeEpubTab();
+  if (!pdfTab && !epubTab) return;
+  hideContextMenu();
+  const titleEl = document.querySelector<HTMLElement>(".toc-title");
+  const list = $("toc-list");
+  list.innerHTML = "";
+  if (pdfTab) {
+    if (titleEl) titleEl.textContent = t("toc.pdfTitle");
+    const entries = await viewer.getOutline();
+    if (entries.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "toc-empty";
+      empty.textContent = t("toc.pdfEmpty");
+      list.appendChild(empty);
+    } else {
+      for (const entry of entries) {
+        const btn = document.createElement("button");
+        btn.className = "toc-item";
+        btn.style.paddingLeft = `${12 + entry.level * 16}px`;
+        btn.textContent = entry.title;
+        btn.title = t("toc.pageTitle", { page: entry.page });
+        btn.addEventListener("click", () => {
+          closeTocPopover();
+          viewer.scrollToPage(entry.page);
+        });
+        list.appendChild(btn);
+      }
+    }
+  } else if (epubTab) {
+    if (titleEl) titleEl.textContent = t("toc.epubTitle");
+    if (epubTab.toc.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "toc-empty";
+      empty.textContent = t("toc.epubEmpty");
+      list.appendChild(empty);
+    } else {
+      for (const entry of epubTab.toc) {
+        const btn = document.createElement("button");
+        btn.className = "toc-item";
+        btn.textContent = entry.label;
+        btn.title = entry.label;
+        btn.addEventListener("click", () => {
+          closeTocPopover();
+          scrollEpubToTocEntry(entry);
+        });
+        list.appendChild(btn);
+      }
+    }
+  }
+  $("toc-popover").hidden = false;
+  $("toc-list").scrollTop = 0;
+}
+
+$("btn-toc").addEventListener("click", () => {
+  if ($("toc-popover").hidden) void openTocPopover();
+  else closeTocPopover();
+});
+$("toc-close").addEventListener("click", closeTocPopover);
+document.addEventListener(
+  "mousedown",
+  (e) => {
+    if ($("toc-popover").hidden) return;
+    const target = e.target as Node;
+    if (!$("toc-popover").contains(target) && !$("btn-toc").contains(target)) {
+      closeTocPopover();
+    }
+  },
+  true,
+);
+window.addEventListener("blur", closeTocPopover);
+
+/* ---------------- EPUB 页面工具栏显隐 ---------------- */
+
+const EPUB_TOOLBAR_KEY = "pdfnote:epubToolbarHidden";
+let epubToolbarHidden = localStorage.getItem(EPUB_TOOLBAR_KEY) === "1";
+
+function applyEpubToolbarVisibility(): void {
+  epubWorkspace.classList.toggle("epub-toolbar-hidden", epubToolbarHidden);
+  const btn = $("btn-toggle-epub-toolbar");
+  btn.textContent = epubToolbarHidden ? t("epub.toolbarShow") : t("epub.toolbarHide");
+  btn.title = epubToolbarHidden
+    ? t("epub.toolbarShowTitle")
+    : t("epub.toolbarHideTitle");
+}
+applyEpubToolbarVisibility();
+$("btn-toggle-epub-toolbar").addEventListener("click", () => {
+  epubToolbarHidden = !epubToolbarHidden;
+  localStorage.setItem(EPUB_TOOLBAR_KEY, epubToolbarHidden ? "1" : "0");
+  applyEpubToolbarVisibility();
+});
+
+/* ---------------- 关于 ---------------- */
+
+function closeAbout(): void {
+  $("about-overlay").hidden = true;
+}
+function refreshAboutNotesPath(): void {
+  void getNotesDir()
+    .then((dir) => {
+      const el = document.getElementById("about-notes-path");
+      if (el && dir) el.textContent = dir;
+    })
+    .catch(() => {
+      // 保留默认说明文字
+    });
+}
+$("btn-about").addEventListener("click", () => {
+  $("about-overlay").hidden = false;
+  refreshAboutNotesPath();
+});
+$("about-close").addEventListener("click", closeAbout);
+$("about-close-x").addEventListener("click", closeAbout);
+$("about-overlay").addEventListener("mousedown", (e) => {
+  if (e.target === $("about-overlay")) closeAbout();
+});
+
+/* ---------------- 裁切边距 ---------------- */
+
+function readCropInput(id: string): number {
+  const value = Number($<HTMLInputElement>(id).value);
+  return Number.isFinite(value) ? value : NaN;
+}
+
+function roundedMargins(m: Margins): Margins {
+  const r2 = (v: number): number => Math.round(v * 100) / 100;
+  return { top: r2(m.top), right: r2(m.right), bottom: r2(m.bottom), left: r2(m.left) };
+}
+
+function getCropScope(): "all" | "page" {
+  return document.querySelector<HTMLInputElement>('input[name="crop-scope"]:checked')?.value === "page"
+    ? "page"
+    : "all";
+}
+
+function populateCropForm(): void {
+  const page = viewer.hasDocument ? viewer.getCurrentPage() : 1;
+  const m = getMargins(page);
+  $<HTMLInputElement>("crop-top").value = String(Math.round(m.top * 100) / 100);
+  $<HTMLInputElement>("crop-right").value = String(Math.round(m.right * 100) / 100);
+  $<HTMLInputElement>("crop-bottom").value = String(Math.round(m.bottom * 100) / 100);
+  $<HTMLInputElement>("crop-left").value = String(Math.round(m.left * 100) / 100);
+  $("crop-page-num").textContent = String(page);
+  const all = document.querySelector<HTMLInputElement>('input[name="crop-scope"][value="all"]');
+  if (all) all.checked = true;
+}
+
+$("btn-crop").addEventListener("click", () => {
+  if (cropPopover.hidden) {
+    populateCropForm();
+    cropPopover.hidden = false;
+  } else {
+    cropPopover.hidden = true;
+  }
+});
+
+document.addEventListener("mousedown", (e) => {
+  if (cropPopover.hidden) return;
+  const target = e.target as Node;
+  if (!cropPopover.contains(target) && !$("btn-crop").contains(target)) {
+    cropPopover.hidden = true;
+  }
+});
+
+$("crop-apply").addEventListener("click", () => {
+  if (!viewer.hasDocument || !activePdfTab()) {
+    toast(t("toast.cropOpenPdfFirst"));
+    return;
+  }
+  const values = roundedMargins({
+    top: readCropInput("crop-top"),
+    right: readCropInput("crop-right"),
+    bottom: readCropInput("crop-bottom"),
+    left: readCropInput("crop-left"),
+  });
+  if (Object.values(values).some((v) => !Number.isFinite(v) || v < 0)) {
+    toast(t("toast.cropNonNegative"));
+    return;
+  }
+  const page = viewer.getCurrentPage();
+  const info = viewer.getPageInfo(page);
+  if (info) {
+    if (
+      values.left + values.right >= info.width - 20 ||
+      values.top + values.bottom >= info.height - 20
+    ) {
+      toast(t("toast.cropTooLarge"));
+      return;
+    }
+  }
+  const scope = getCropScope();
+  if (scope === "all") {
+    doc.crop.default = values;
+    doc.crop.pages = {};
+    toast(t("toast.cropAppliedAll"));
+  } else {
+    doc.crop.pages[String(page)] = values;
+    toast(t("toast.cropAppliedPage", { page }));
+  }
+  scheduleAnnotationsSave();
+  viewer.relayout();
+  cropPopover.hidden = true;
+});
+
+$("crop-reset-page").addEventListener("click", () => {
+  if (!viewer.hasDocument || !activePdfTab()) return;
+  const page = viewer.getCurrentPage();
+  delete doc.crop.pages[String(page)];
+  scheduleAnnotationsSave();
+  viewer.relayout();
+  populateCropForm();
+  toast(t("toast.cropResetPage", { page }));
+});
+
+$("crop-reset-all").addEventListener("click", () => {
+  if (!viewer.hasDocument || !activePdfTab()) return;
+  doc.crop = { default: emptyMargins(), pages: {} };
+  scheduleAnnotationsSave();
+  viewer.relayout();
+  populateCropForm();
+  toast(t("toast.cropResetAll"));
+});
+
+function handleCropRectDrawn(page: number, rect: AnnotationRect): void {
+  const scope = pendingCrop?.scope ?? "page";
+  pendingCrop = null;
+  setTool("select");
+  const info = viewer.getPageInfo(page);
+  if (!info) return;
+  if (rect.w < 20 || rect.h < 20) {
+    toast(t("toast.cropRectTooSmall"));
+    return;
+  }
+  const values = roundedMargins({
+    left: Math.max(0, Math.min(info.width - 20, rect.x)),
+    top: Math.max(0, Math.min(info.height - 20, rect.y)),
+    right: Math.max(0, info.width - (rect.x + rect.w)),
+    bottom: Math.max(0, info.height - (rect.y + rect.h)),
+  });
+  if (
+    values.left + values.right >= info.width - 20 ||
+    values.top + values.bottom >= info.height - 20
+  ) {
+    toast(t("toast.cropRectTooSmall"));
+    return;
+  }
+  if (scope === "all") {
+    doc.crop.default = values;
+    doc.crop.pages = {};
+    toast(t("toast.cropRectAll"));
+  } else {
+    doc.crop.pages[String(page)] = values;
+    toast(t("toast.cropRectPage", { page }));
+  }
+  scheduleAnnotationsSave();
+  viewer.relayout();
+}
+
+$("crop-draw").addEventListener("click", () => {
+  if (!viewer.hasDocument || !activePdfTab()) {
+    toast(t("toast.cropOpenPdfFirst"));
+    return;
+  }
+  const scope = getCropScope();
+  cropPopover.hidden = true;
+  setInteractionMode("text");
+  setTool("crop");
+  pendingCrop = { scope };
+  toast(t("toast.cropDrawHint"));
+});
+
+$("crop-auto").addEventListener("click", () => {
+  void (async () => {
+    if (!viewer.hasDocument || !activePdfTab()) {
+      toast(t("toast.cropOpenPdfFirst"));
+      return;
+    }
+    const scope = getCropScope();
+    const page = viewer.getCurrentPage();
+    try {
+      const result = await viewer.getAutoCrop(scope === "all" ? undefined : page);
+      const entries = Object.entries(result);
+      if (entries.length === 0) {
+        toast(t("toast.cropAutoNoText"));
+        return;
+      }
+      if (scope === "all") {
+        const pages: Record<string, Margins> = {};
+        for (const [p, m] of entries) pages[p] = roundedMargins(m);
+        doc.crop = { default: emptyMargins(), pages };
+      } else {
+        const m = result[page] ?? result[Number(entries[0][0])];
+        doc.crop.pages[String(page)] = roundedMargins(m);
+      }
+      scheduleAnnotationsSave();
+      viewer.relayout();
+      cropPopover.hidden = true;
+      toast(
+        scope === "all"
+          ? t("toast.cropAutoAll", { count: entries.length })
+          : t("toast.cropAutoPage", { page }),
+      );
+    } catch (err) {
+      console.error(err);
+      toast(t("toast.cropAutoFailed", { err: String(err) }));
+    }
+  })();
+});
+
+/* ---------------- 搜索（PDF / EPUB 文字、批注与笔记） ---------------- */
+
+interface SearchHit {
+  meta: string;
+  before: string;
+  match: string;
+  after: string;
+  jump: () => void;
+}
+
+interface SearchGroup {
+  label: string;
+  hits: SearchHit[];
+}
+
+const searchPanel = $<HTMLDivElement>("search-panel");
+const searchInput = $<HTMLInputElement>("search-input");
+const searchScope = $<HTMLDivElement>("search-scope");
+const searchResults = $<HTMLDivElement>("search-results");
+const searchBtn = $<HTMLButtonElement>("btn-search");
+let searchSeq = 0;
+let searchDebounce = 0;
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function findTextMatches(
+  text: string,
+  query: string,
+  limit: number,
+): { index: number; length: number }[] {
+  const out: { index: number; length: number }[] = [];
+  if (!text || !query) return out;
+  const re = new RegExp(escapeRegExp(query), "gi");
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text)) !== null) {
+    if (m[0].length === 0) {
+      re.lastIndex++;
+      continue;
+    }
+    out.push({ index: m.index, length: m[0].length });
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+function buildSnippet(
+  text: string,
+  index: number,
+  length: number,
+  radius = 32,
+): { before: string; match: string; after: string } {
+  const clean = (s: string): string => s.replace(/\s+/g, " ");
+  const start = Math.max(0, index - radius);
+  const end = Math.min(text.length, index + length + radius);
+  return {
+    before: (start > 0 ? "…" : "") + clean(text.slice(start, index)),
+    match: clean(text.slice(index, index + length)),
+    after: clean(text.slice(index + length, end)) + (end < text.length ? "…" : ""),
+  };
+}
+
+function lineNumberAt(text: string, index: number): number {
+  return text.slice(0, index).split("\n").length;
+}
+
+function scrollTextareaToIndex(ta: HTMLTextAreaElement, index: number): void {
+  const lineHeight = parseFloat(getComputedStyle(ta).lineHeight) || 20;
+  const line = ta.value.slice(0, index).split("\n").length - 1;
+  ta.scrollTop = Math.max(0, line * lineHeight - ta.clientHeight / 2);
+}
+
+function updateSearchScope(): void {
+  const tab = activeTab();
+  let text = t("search.scopeNone");
+  if (tab?.kind === "pdf") text = t("search.scopePdf");
+  else if (tab?.kind === "epub") text = t("search.scopeEpub");
+  else if (tab?.kind === "note") text = t("search.scopeNote");
+  searchScope.textContent = text;
+}
+
+function renderSearchHint(message: string): void {
+  searchResults.innerHTML = "";
+  const el = document.createElement("div");
+  el.className = "search-hint";
+  el.textContent = message;
+  searchResults.appendChild(el);
+}
+
+function renderSearchGroups(groups: SearchGroup[], query: string): void {
+  searchResults.innerHTML = "";
+  const nonEmpty = groups.filter((g) => g.hits.length > 0);
+  if (nonEmpty.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "search-empty";
+    empty.textContent = t("search.empty", { query });
+    searchResults.appendChild(empty);
+    return;
+  }
+  for (const group of nonEmpty) {
+    const title = document.createElement("div");
+    title.className = "search-group-title";
+    title.textContent = t("search.groupFormat", { label: group.label, count: group.hits.length });
+    searchResults.appendChild(title);
+    for (const hit of group.hits) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "search-result";
+      const meta = document.createElement("span");
+      meta.className = "search-result-meta";
+      meta.textContent = hit.meta;
+      const snippet = document.createElement("span");
+      snippet.className = "search-result-snippet";
+      if (hit.before) snippet.append(document.createTextNode(hit.before));
+      const mark = document.createElement("mark");
+      mark.textContent = hit.match;
+      snippet.append(mark);
+      if (hit.after) snippet.append(document.createTextNode(hit.after));
+      btn.append(meta, snippet);
+      btn.addEventListener("click", () => hit.jump());
+      searchResults.appendChild(btn);
+    }
+  }
+  searchResults.scrollTop = 0;
+}
+
+function jumpToPdfText(page: number): void {
+  closeSearchPanel();
+  if (!activePdfTab() || !viewer.hasDocument) return;
+  viewer.scrollToPage(page);
+}
+
+function jumpToPdfAnnotation(annId: string): void {
+  closeSearchPanel();
+  if (!activePdfTab()) return;
+  workspace.classList.remove("panel-hidden");
+  setActiveTab("annotations");
+  selectAnnotation(annId);
+  const item = $("ann-list").querySelector<HTMLElement>(
+    `.ann-item[data-id="${CSS.escape(annId)}"]`,
+  );
+  item?.scrollIntoView({ block: "nearest" });
+}
+
+function jumpToPdfNote(index: number, length: number): void {
+  closeSearchPanel();
+  if (!activePdfTab()) return;
+  workspace.classList.remove("panel-hidden");
+  setActiveTab("notes");
+  annEditor.focus();
+  annEditor.setSelectionRange(index, index + length);
+  scrollTextareaToIndex(annEditor, index);
+}
+
+function jumpToEpubAnnotation(annId: string): void {
+  closeSearchPanel();
+  if (!activeEpubTab()) return;
+  epubMain.classList.remove("panel-hidden");
+  setEpubPanelTab("annotations");
+  selectEpubAnnotation(annId);
+  const item = $("epub-ann-list").querySelector<HTMLElement>(
+    `.ann-item[data-id="${CSS.escape(annId)}"]`,
+  );
+  item?.scrollIntoView({ block: "nearest" });
+}
+
+function jumpToEpubNote(index: number, length: number): void {
+  closeSearchPanel();
+  if (!activeEpubTab()) return;
+  epubMain.classList.remove("panel-hidden");
+  setEpubPanelTab("notes");
+  epubNotesEditor.focus();
+  epubNotesEditor.setSelectionRange(index, index + length);
+  scrollTextareaToIndex(epubNotesEditor, index);
+}
+
+function jumpToNoteTab(index: number, length: number): void {
+  closeSearchPanel();
+  if (!activeNoteTab()) return;
+  noteTabEditor.focus();
+  noteTabEditor.setSelectionRange(index, index + length);
+  scrollTextareaToIndex(noteTabEditor, index);
+}
+
+/** 在 EPUB 章节中按字符偏移选中匹配文本并滚动到可见位置 */
+function selectEpubMatchRange(chapter: number, start: number, end: number): void {
+  const section = $("epub-content").querySelector<HTMLElement>(
+    `.epub-chapter[data-index="${chapter}"]`,
+  );
+  if (!section) return;
+  const walker = document.createTreeWalker(section, NodeFilter.SHOW_TEXT);
+  let pos = 0;
+  let startNode: Text | null = null;
+  let startOffset = 0;
+  let endNode: Text | null = null;
+  let endOffset = 0;
+  let node: Node | null;
+  while ((node = walker.nextNode())) {
+    const textNode = node as Text;
+    const len = textNode.data.length;
+    if (!startNode && start < pos + len) {
+      startNode = textNode;
+      startOffset = start - pos;
+    }
+    if (startNode && end <= pos + len) {
+      endNode = textNode;
+      endOffset = end - pos;
+      break;
+    }
+    pos += len;
+  }
+  if (!startNode || !endNode) return;
+  const range = document.createRange();
+  range.setStart(startNode, Math.max(0, startOffset));
+  range.setEnd(endNode, Math.max(0, endOffset));
+  const sel = window.getSelection();
+  sel?.removeAllRanges();
+  sel?.addRange(range);
+  const target =
+    startNode.parentElement?.closest<HTMLElement>(
+      "p, li, h1, h2, h3, h4, h5, h6, blockquote, pre, td, th",
+    ) ??
+    startNode.parentElement ??
+    section;
+  target.scrollIntoView({ block: "center", behavior: "smooth" });
+}
+
+async function collectPdfTextGroup(
+  tab: PdfTab,
+  query: string,
+  seq: number,
+  setProgress: (message: string) => void,
+): Promise<SearchGroup> {
+  const hits: SearchHit[] = [];
+  if (!viewer.hasDocument) return { label: t("search.group.pdfText"), hits };
+  const total = viewer.pageCount;
+  for (let page = 1; page <= total; page++) {
+    if (seq !== searchSeq || activeTab()?.id !== tab.id) break;
+    setProgress(t("search.hintPdfProgress", { page, total }));
+    const chars = await viewer.extractPageText(page);
+    if (seq !== searchSeq || activeTab()?.id !== tab.id) break;
+    if (chars.length === 0) continue;
+    const text = chars.map((c) => c.ch).join("");
+    for (const m of findTextMatches(text, query, 5)) {
+      if (hits.length >= 100) break;
+      const snip = buildSnippet(text, m.index, m.length);
+      hits.push({
+        meta: t("search.meta.page", { page }),
+        ...snip,
+        jump: () => jumpToPdfText(page),
+      });
+    }
+    if (hits.length >= 100) break;
+  }
+  return { label: t("search.group.pdfText"), hits };
+}
+
+function collectEpubTextGroup(tab: EpubTab, query: string): SearchGroup {
+  const hits: SearchHit[] = [];
+  const content = $("epub-content");
+  for (let chapter = 0; chapter < tab.chapters.length; chapter++) {
+    if (hits.length >= 100) break;
+    const section = content.querySelector<HTMLElement>(
+      `.epub-chapter[data-index="${chapter}"]`,
+    );
+    const text = section?.textContent ?? "";
+    if (!text) continue;
+    for (const m of findTextMatches(text, query, 5)) {
+      if (hits.length >= 100) break;
+      const snip = buildSnippet(text, m.index, m.length);
+      const index = m.index;
+      const length = m.length;
+      hits.push({
+        meta: t("search.meta.chapter", { chapter: chapter + 1 }),
+        ...snip,
+        jump: () => {
+          closeSearchPanel();
+          selectEpubMatchRange(chapter, index, index + length);
+        },
+      });
+    }
+  }
+  return { label: t("search.group.epubText"), hits };
+}
+
+function collectAnnotationGroup(
+  query: string,
+  filter: (ann: Annotation) => boolean,
+  unit: "page" | "chapter",
+  jump: (annId: string) => void,
+): SearchGroup {
+  const hits: SearchHit[] = [];
+  const anns = doc.annotations
+    .filter(filter)
+    .sort((a, b) => a.page - b.page || a.createdAt - b.createdAt);
+  for (const ann of anns) {
+    if (hits.length >= 100) break;
+    const text = [ann.quote ?? "", ann.text].filter((s) => s.length > 0).join("\n");
+    if (!text) continue;
+    for (const m of findTextMatches(text, query, 5)) {
+      if (hits.length >= 100) break;
+      const snip = buildSnippet(text, m.index, m.length);
+      const annId = ann.id;
+      hits.push({
+        meta: t(unit === "page" ? "search.meta.pageType" : "search.meta.chapterType", {
+          page: ann.page,
+          type: typeLabel(ann.type),
+        }),
+        ...snip,
+        jump: () => jump(annId),
+      });
+    }
+  }
+  return { label: t("search.group.annotations"), hits };
+}
+
+function collectNotesGroup(
+  text: string,
+  query: string,
+  jump: (index: number, length: number) => void,
+): SearchGroup {
+  const hits: SearchHit[] = [];
+  for (const m of findTextMatches(text, query, 100)) {
+    const snip = buildSnippet(text, m.index, m.length);
+    const index = m.index;
+    const length = m.length;
+    hits.push({
+      meta: t("search.meta.line", { line: lineNumberAt(text, m.index) }),
+      ...snip,
+      jump: () => jump(index, length),
+    });
+  }
+  return { label: t("search.group.notes"), hits };
+}
+
+async function runSearch(): Promise<void> {
+  const seq = ++searchSeq;
+  const query = searchInput.value.trim();
+  if (!query) {
+    renderSearchHint(t("search.hintStart"));
+    return;
+  }
+  const tab = activeTab();
+  if (!tab) {
+    renderSearchHint(t("search.hintNoDoc"));
+    return;
+  }
+  renderSearchHint(t("search.hintSearching"));
+  const setProgress = (message: string): void => {
+    if (seq !== searchSeq) return;
+    const hint = searchResults.querySelector<HTMLElement>(".search-hint");
+    if (hint) hint.textContent = message;
+  };
+  if (tab.kind === "note") {
+    const group = collectNotesGroup(tab.content, query, (index, length) =>
+      jumpToNoteTab(index, length),
+    );
+    if (seq !== searchSeq) return;
+    renderSearchGroups([group], query);
+    return;
+  }
+  if (tab.kind === "pdf") {
+    const textGroup = await collectPdfTextGroup(tab, query, seq, setProgress);
+    if (seq !== searchSeq || activeTab()?.id !== tab.id) return;
+    const annGroup = collectAnnotationGroup(
+      query,
+      () => true,
+      "page",
+      (annId) => jumpToPdfAnnotation(annId),
+    );
+    const notesGroup = collectNotesGroup(notesText, query, (index, length) =>
+      jumpToPdfNote(index, length),
+    );
+    renderSearchGroups([textGroup, annGroup, notesGroup], query);
+    return;
+  }
+  const textGroup = collectEpubTextGroup(tab, query);
+  const annGroup = collectAnnotationGroup(
+    query,
+    (ann) => !!ann.epub,
+    "chapter",
+    (annId) => jumpToEpubAnnotation(annId),
+  );
+  const notesGroup = collectNotesGroup(notesText, query, (index, length) =>
+    jumpToEpubNote(index, length),
+  );
+  renderSearchGroups([textGroup, annGroup, notesGroup], query);
+}
+
+function openSearchPanel(): void {
+  hideContextMenu();
+  closeTocPopover();
+  updateSearchScope();
+  searchPanel.hidden = false;
+  searchBtn.classList.add("active");
+  searchInput.focus();
+  searchInput.select();
+  if (searchInput.value.trim()) void runSearch();
+  else renderSearchHint(t("search.hintStart"));
+}
+
+function closeSearchPanel(): void {
+  searchSeq++;
+  window.clearTimeout(searchDebounce);
+  if (searchPanel.hidden) return;
+  searchPanel.hidden = true;
+  searchBtn.classList.remove("active");
+}
+
+searchBtn.addEventListener("click", () => {
+  if (searchPanel.hidden) openSearchPanel();
+  else closeSearchPanel();
+});
+$("search-close").addEventListener("click", closeSearchPanel);
+searchInput.addEventListener("input", () => {
+  window.clearTimeout(searchDebounce);
+  searchDebounce = window.setTimeout(() => void runSearch(), 160);
+});
+searchInput.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    e.preventDefault();
+    closeSearchPanel();
+    return;
+  }
+  if (e.key === "Enter") {
+    e.preventDefault();
+    window.clearTimeout(searchDebounce);
+    void runSearch();
+  }
+});
+document.addEventListener(
+  "mousedown",
+  (e) => {
+    if (searchPanel.hidden) return;
+    const target = e.target as Node;
+    if (!searchPanel.contains(target) && !searchBtn.contains(target)) closeSearchPanel();
+  },
+  true,
+);
+window.addEventListener("blur", closeSearchPanel);
+
+/* ---------------- 界面语言（中文 / English） ---------------- */
+
+const langWrap = $<HTMLDivElement>("lang-wrap");
+const langBtn = $<HTMLButtonElement>("btn-lang");
+const langMenu = $<HTMLDivElement>("lang-menu");
+
+function applyLanguageButton(): void {
+  const lang = getLang();
+  langBtn.textContent = `${langDisplayName(lang)} ▾`;
+  for (const item of langMenu.querySelectorAll<HTMLButtonElement>(".lang-item")) {
+    const active = item.dataset.lang === lang;
+    item.classList.toggle("active", active);
+    item.setAttribute("aria-pressed", active ? "true" : "false");
+  }
+}
+
+function closeLangMenu(): void {
+  langMenu.hidden = true;
+}
+
+function syncUntitledNoteTitles(): void {
+  const untitled = ["未命名笔记", "Untitled Note"];
+  const next = t("noteTab.untitled");
+  for (const tab of tabs) {
+    if (tab.kind !== "note" || tab.filePath) continue;
+    if (tab.content.trim() !== "") continue;
+    if (untitled.includes(tab.title)) tab.title = next;
+  }
+}
+
+function applyLanguage(): void {
+  hideContextMenu();
+  closeTocPopover();
+  closeLangMenu();
+  applyI18nToDom();
+  applyLanguageButton();
+  applyPanelLayout();
+  applyNoteOrder();
+  applyNotePreviewVisibility();
+  applyMarkdownWhitespace();
+  applyMarkdownLineNumbers();
+  applyEpubToolbarVisibility();
+  applyToolbarVisibilityLabels();
+  syncUntitledNoteTitles();
+  renderTabs();
+  renderAnnotationList();
+  renderEpubAnnotationList();
+  renderRecentFiles();
+  updateStatusBar();
+
+  const active = activeTab();
+  if (!active) {
+    $("doc-title").textContent = t("toolbar.docTitleEmpty");
+    $("doc-title").title = t("toolbar.docTitleEmptyTip");
+  } else if (active.kind === "note") {
+    $("note-workspace-title").textContent = active.filePath
+      ? baseName(active.filePath)
+      : active.title;
+    $("note-workspace-title").title = active.filePath ?? t("noteTab.autoSavedTitle");
+  } else {
+    $("doc-title").textContent = active.title;
+    $("doc-title").title = active.path;
+    if (active.kind === "epub") {
+      $("epub-header-title").textContent = active.title;
+      $("epub-header-title").title = active.path;
+    }
+  }
+  if (!$("about-overlay").hidden) refreshAboutNotesPath();
+  if (!searchPanel.hidden) {
+    updateSearchScope();
+    if (searchInput.value.trim()) void runSearch();
+    else renderSearchHint(t("search.hintStart"));
+  }
+}
+
+function setLanguage(lang: Lang): void {
+  closeLangMenu();
+  if (lang === getLang()) return;
+  setLang(lang);
+  applyLanguage();
+}
+
+langBtn.addEventListener("click", () => {
+  if (langMenu.hidden) {
+    applyLanguageButton();
+    langMenu.hidden = false;
+  } else {
+    closeLangMenu();
+  }
+});
+for (const item of langMenu.querySelectorAll<HTMLButtonElement>(".lang-item")) {
+  item.addEventListener("click", () => {
+    setLanguage(item.dataset.lang === "en" ? "en" : "zh");
+  });
+}
+document.addEventListener(
+  "mousedown",
+  (e) => {
+    if (langMenu.hidden) return;
+    const target = e.target as Node;
+    if (!langWrap.contains(target)) closeLangMenu();
+  },
+  true,
+);
+window.addEventListener("blur", closeLangMenu);
+applyLanguageButton();
+
+/* ---------------- 快捷键 ---------------- */
+
+window.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "o") {
+    e.preventDefault();
+    void openPdf();
+    return;
+  }
+  if (e.key === "Escape" && !$("about-overlay").hidden) {
+    closeAbout();
+    return;
+  }
+  if (e.key === "Escape" && !$("toc-popover").hidden) {
+    closeTocPopover();
+    return;
+  }
+  if (e.key === "Escape" && !searchPanel.hidden) {
+    closeSearchPanel();
+    return;
+  }
+  if (e.key === "Escape" && !langMenu.hidden) {
+    closeLangMenu();
+    return;
+  }
+  const target = e.target as HTMLElement | null;
+  const editing =
+    !!target &&
+    (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable);
+  if (editing) return;
+
+  if (e.key === "Delete" || e.key === "Backspace") {
+    if (selectedId) {
+      e.preventDefault();
+      deleteAnnotation(selectedId);
+    }
+    return;
+  }
+  if (e.key === "Escape") {
+    if (!contextMenu.hidden) {
+      hideContextMenu();
+      return;
+    }
+    if (!cropPopover.hidden) {
+      cropPopover.hidden = true;
+      return;
+    }
+    if (currentTool === "crop") {
+      pendingCrop = null;
+      setTool("select");
+      return;
+    }
+    if (textSelector.getSelection()) {
+      textSelector.clear();
+      return;
+    }
+    if (selectedId) selectAnnotation(null);
+    return;
+  }
+  const key = e.key.toLowerCase();
+  if (activeEpubTab()) {
+    if (key === "h" && interactionMode === "text" && getEpubSelection()) {
+      createEpubAnnotation(false);
+    }
+    return;
+  }
+  if (!activePdfTab()) return;
+  if (key === "v") setTool("select");
+  else if (key === "h") {
+    if (interactionMode === "browse") return;
+    if (textSelector.getSelection()) createTextAnnotation(false);
+    else setTool("highlight");
+  } else if (key === "r") setTool("rect");
+  else if (key === "p") setTool("ink");
+  else if (key === "+" || key === "=") viewer.zoomBy(0.15);
+  else if (key === "-") viewer.zoomBy(-0.15);
+});
+
+window.addEventListener("beforeunload", () => {
+  void flushActiveSaves();
+});
+
+/* ---------------- 初始化 ---------------- */
+
+applyFontSize(Number(localStorage.getItem(FONT_SIZE_KEY)) || 13);
+applyAnnFontSize(Number(localStorage.getItem(ANN_FONT_SIZE_KEY)) || 13);
+setTool("select");
+setInteractionMode("text");
+renderAnnotationList();
+renderTabs();
+showEmptyWorkspace();
+
+void (async () => {
+  await restoreAppNotes();
+  try {
+    const path = await startupPdf();
+    if (path) await openPdfFromPath(path);
+  } catch (err) {
+    console.error("读取启动参数失败", err);
+  }
+})();

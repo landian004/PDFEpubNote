@@ -1,0 +1,6 @@
+{
+  "bundle": {
+    "targets": ["deb"],
+    "resources": ["vendor/linux-x64/libpdfium.so"]
+  }
+}

@@ -1,0 +1,380 @@
+import DOMPurify from "dompurify";
+import { t } from "./i18n";
+
+export interface EpubChapter {
+  html: string;
+}
+
+export interface EpubTocItem {
+  label: string;
+  chapter: number;
+  anchor?: string;
+}
+
+export interface ParsedEpub {
+  title: string;
+  chapters: EpubChapter[];
+  blobUrls: string[];
+  toc: EpubTocItem[];
+}
+
+const textDecoder = new TextDecoder("utf-8");
+
+function u16(dv: DataView, offset: number): number {
+  return dv.getUint16(offset, true);
+}
+
+function u32(dv: DataView, offset: number): number {
+  return dv.getUint32(offset, true);
+}
+
+/** 使用浏览器内置 DecompressionStream 解压 ZIP 中的 raw deflate 数据 */
+async function inflateRaw(bytes: Uint8Array): Promise<Uint8Array> {
+  const copy = new Uint8Array(bytes.length);
+  copy.set(bytes);
+  const stream = new Blob([copy]).stream().pipeThrough(
+    new DecompressionStream("deflate-raw" as CompressionFormat),
+  );
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+/** 解析 EPUB（ZIP）容器，返回路径到文件内容的映射 */
+async function unzip(data: Uint8Array): Promise<Map<string, Uint8Array>> {
+  const dv = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  let eocd = -1;
+  const minEocd = Math.max(0, data.length - 65557);
+  for (let i = data.length - 22; i >= minEocd; i--) {
+    if (u32(dv, i) === 0x06054b50) {
+      eocd = i;
+      break;
+    }
+  }
+  if (eocd < 0) throw new Error(t("epub.invalid"));
+  const count = u16(dv, eocd + 10);
+  const cdOffset = u32(dv, eocd + 16);
+  const entries = new Map<string, Uint8Array>();
+  let p = cdOffset;
+  for (let i = 0; i < count; i++) {
+    if (p + 46 > data.length || u32(dv, p) !== 0x02014b50) break;
+    const method = u16(dv, p + 10);
+    const compSize = u32(dv, p + 20);
+    const nameLen = u16(dv, p + 28);
+    const extraLen = u16(dv, p + 30);
+    const commentLen = u16(dv, p + 32);
+    const localOffset = u32(dv, p + 42);
+    const rawName = data.subarray(p + 46, p + 46 + nameLen);
+    const name = textDecoder.decode(rawName);
+    p += 46 + nameLen + extraLen + commentLen;
+    if (name.endsWith("/") || localOffset + 30 > data.length) continue;
+    if (u32(dv, localOffset) !== 0x04034b50) continue;
+    const lNameLen = u16(dv, localOffset + 26);
+    const lExtraLen = u16(dv, localOffset + 28);
+    const dataStart = localOffset + 30 + lNameLen + lExtraLen;
+    if (dataStart + compSize > data.length) continue;
+    const comp = data.subarray(dataStart, dataStart + compSize);
+    let content: Uint8Array;
+    if (method === 0) {
+      content = comp.slice();
+    } else if (method === 8) {
+      content = await inflateRaw(comp);
+    } else {
+      continue;
+    }
+    entries.set(name, content);
+  }
+  if (entries.size === 0) throw new Error(t("epub.emptyContent"));
+  return entries;
+}
+
+function decodeText(bytes: Uint8Array): string {
+  return textDecoder.decode(bytes);
+}
+
+function dirname(p: string): string {
+  const idx = p.lastIndexOf("/");
+  return idx < 0 ? "" : p.slice(0, idx);
+}
+
+function resolvePath(baseDir: string, href: string): string {
+  const withoutHash = href.split("#")[0].split("?")[0];
+  let decoded = withoutHash;
+  try {
+    decoded = decodeURIComponent(withoutHash);
+  } catch {
+    // 保留原样
+  }
+  const parts = (baseDir ? baseDir.split("/") : []).concat(decoded.split("/"));
+  const out: string[] = [];
+  for (const part of parts) {
+    if (!part || part === ".") continue;
+    if (part === "..") out.pop();
+    else out.push(part);
+  }
+  return out.join("/");
+}
+
+function elementsByLocalName(root: Document | Element, local: string): Element[] {
+  return Array.from(root.getElementsByTagName("*")).filter((el) => el.localName === local);
+}
+
+function directChildByLocalName(el: Element, local: string): Element | null {
+  for (const child of Array.from(el.children)) {
+    if (child.localName === local) return child;
+  }
+  return null;
+}
+
+function parseXml(text: string): Document {
+  return new DOMParser().parseFromString(text, "application/xml");
+}
+
+function extractBodyHtml(raw: string): string {
+  try {
+    const doc = new DOMParser().parseFromString(raw, "application/xhtml+xml");
+    if (!doc.querySelector("parsererror")) {
+      const body = elementsByLocalName(doc, "body")[0];
+      if (body) return body.innerHTML;
+    }
+  } catch {
+    // 回退到 HTML 解析
+  }
+  try {
+    const doc = new DOMParser().parseFromString(raw, "text/html");
+    return doc.body?.innerHTML ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function mimeForPath(path: string): string {
+  const ext = path.split(".").pop()?.toLowerCase() ?? "";
+  const map: Record<string, string> = {
+    jpg: "image/jpeg",
+    jpeg: "image/jpeg",
+    png: "image/png",
+    gif: "image/gif",
+    svg: "image/svg+xml",
+    webp: "image/webp",
+    bmp: "image/bmp",
+  };
+  return map[ext] ?? "application/octet-stream";
+}
+
+/** 解析 EPUB 字节，提取标题与按 spine 顺序排列的章节 HTML（图片已转为 Blob URL） */
+export async function parseEpub(data: Uint8Array, fallbackTitle: string): Promise<ParsedEpub> {
+  const entries = await unzip(data);
+  const lowerMap = new Map<string, string>();
+  for (const key of entries.keys()) lowerMap.set(key.toLowerCase(), key);
+  const findEntry = (path: string): string | undefined =>
+    entries.has(path) ? path : lowerMap.get(path.toLowerCase());
+  const readEntry = (path: string): Uint8Array | undefined => {
+    const key = findEntry(path);
+    return key ? entries.get(key) : undefined;
+  };
+
+  let opfPath = "";
+  const containerBytes = readEntry("META-INF/container.xml");
+  if (containerBytes) {
+    try {
+      const cdoc = parseXml(decodeText(containerBytes));
+      const rootfile = elementsByLocalName(cdoc, "rootfile")[0];
+      opfPath = rootfile?.getAttribute("full-path") ?? "";
+    } catch {
+      opfPath = "";
+    }
+  }
+  if (!opfPath) {
+    for (const key of entries.keys()) {
+      if (key.toLowerCase().endsWith(".opf")) {
+        opfPath = key;
+        break;
+      }
+    }
+  }
+  if (!opfPath) throw new Error(t("epub.missingOpf"));
+  const opfBytes = readEntry(opfPath);
+  if (!opfBytes) throw new Error(t("epub.unreadableOpf"));
+  const opfDoc = parseXml(decodeText(opfBytes));
+  const opfDir = dirname(opfPath);
+
+  let title = fallbackTitle;
+  const titleEl = elementsByLocalName(opfDoc, "title")[0];
+  if (titleEl?.textContent?.trim()) title = titleEl.textContent.trim();
+
+  const manifest = new Map<string, { href: string; mediaType: string; properties: string }>();
+  for (const el of elementsByLocalName(opfDoc, "item")) {
+    const id = el.getAttribute("id");
+    const href = el.getAttribute("href");
+    if (!id || !href) continue;
+    manifest.set(id, {
+      href,
+      mediaType: el.getAttribute("media-type") ?? "",
+      properties: el.getAttribute("properties") ?? "",
+    });
+  }
+
+  const spineEl = elementsByLocalName(opfDoc, "spine")[0];
+  const spineTocId = spineEl?.getAttribute("toc") ?? "";
+  const hrefList: string[] = [];
+  for (const el of elementsByLocalName(opfDoc, "itemref")) {
+    const idref = el.getAttribute("idref");
+    if (!idref) continue;
+    const item = manifest.get(idref);
+    if (item) hrefList.push(item.href);
+  }
+  if (hrefList.length === 0) {
+    for (const item of manifest.values()) {
+      if (item.mediaType.includes("html") || /\.x?html?$/i.test(item.href)) hrefList.push(item.href);
+    }
+  }
+
+  const blobUrls: string[] = [];
+  const chapters: EpubChapter[] = [];
+  const chapterPaths: string[] = [];
+  for (const href of hrefList) {
+    const chapterPath = resolvePath(opfDir, href);
+    const bytes = readEntry(chapterPath);
+    if (!bytes) continue;
+    const bodyHtml = extractBodyHtml(decodeText(bytes));
+    if (!bodyHtml.trim()) continue;
+
+    const sanitized = DOMPurify.sanitize(bodyHtml, {
+      FORBID_TAGS: [
+        "style",
+        "link",
+        "script",
+        "iframe",
+        "object",
+        "embed",
+        "form",
+        "input",
+        "button",
+        "textarea",
+        "select",
+      ],
+      FORBID_ATTR: ["style", "class", "onclick", "onerror", "onload"],
+    }) as string;
+
+    const container = document.createElement("div");
+    container.innerHTML = sanitized;
+
+    const chapterDir = dirname(chapterPath);
+    for (const img of Array.from(container.querySelectorAll("img"))) {
+      const src = img.getAttribute("src");
+      if (!src || /^(data:|https?:|blob:)/i.test(src)) continue;
+      const imgPath = resolvePath(chapterDir, src);
+      const imgBytes = readEntry(imgPath);
+      if (!imgBytes) {
+        img.remove();
+        continue;
+      }
+      const copy = new Uint8Array(imgBytes.length);
+      copy.set(imgBytes);
+      const url = URL.createObjectURL(new Blob([copy], { type: mimeForPath(imgPath) }));
+      blobUrls.push(url);
+      img.setAttribute("src", url);
+      img.removeAttribute("width");
+      img.removeAttribute("height");
+    }
+
+    // 移除链接跳转，避免 WebView 离开应用
+    for (const a of Array.from(container.querySelectorAll("a"))) {
+      a.removeAttribute("href");
+    }
+
+    chapters.push({ html: container.innerHTML });
+    chapterPaths.push(chapterPath);
+  }
+
+  if (chapters.length === 0) {
+    for (const url of blobUrls) URL.revokeObjectURL(url);
+    throw new Error(t("epub.noChapters"));
+  }
+
+  // ---------- 解析目录（EPUB3 nav 或 EPUB2 NCX） ----------
+  const toc: EpubTocItem[] = [];
+  const pathToChapter = new Map<string, number>();
+  chapterPaths.forEach((p, i) => pathToChapter.set(p, i));
+  const pushTocEntry = (label: string, href: string, baseDir: string): void => {
+    const cleanLabel = label.replace(/\s+/g, " ").trim();
+    if (!cleanLabel || !href) return;
+    const hashIdx = href.indexOf("#");
+    let anchor: string | undefined;
+    if (hashIdx >= 0) {
+      try {
+        anchor = decodeURIComponent(href.slice(hashIdx + 1));
+      } catch {
+        anchor = href.slice(hashIdx + 1);
+      }
+    }
+    const fullPath = resolvePath(baseDir, href);
+    const chapter = pathToChapter.get(fullPath);
+    if (chapter === undefined) return;
+    toc.push({ label: cleanLabel, chapter, ...(anchor ? { anchor } : {}) });
+  };
+
+  let navParsed = false;
+  const navItems = Array.from(manifest.values()).filter(
+    (item) => item.properties.split(/\s+/).includes("nav"),
+  );
+  for (const navItem of navItems) {
+    const navPath = resolvePath(opfDir, navItem.href);
+    const navBytes = readEntry(navPath);
+    if (!navBytes) continue;
+    try {
+      const navDoc = new DOMParser().parseFromString(decodeText(navBytes), "application/xhtml+xml");
+      if (navDoc.querySelector("parsererror")) continue;
+      const navEls = elementsByLocalName(navDoc, "nav");
+      const tocNav =
+        navEls.find((el) => {
+          const typeAttr =
+            el.getAttribute("epub:type") ??
+            Array.from(el.attributes).find((a) => a.localName === "type")?.value ??
+            "";
+          return typeAttr.includes("toc");
+        }) ?? navEls[0];
+      if (!tocNav) continue;
+      const navDir = dirname(navPath);
+      for (const a of Array.from(tocNav.getElementsByTagName("a"))) {
+        const href = a.getAttribute("href");
+        if (href) pushTocEntry(a.textContent ?? "", href, navDir);
+      }
+      if (toc.length > 0) {
+        navParsed = true;
+        break;
+      }
+    } catch {
+      // 忽略该 nav 解析错误
+    }
+  }
+
+  if (!navParsed) {
+    const ncxItem =
+      (spineTocId ? manifest.get(spineTocId) : undefined) ??
+      Array.from(manifest.values()).find((i) => i.mediaType === "application/x-dtbncx+xml");
+    if (ncxItem) {
+      const ncxPath = resolvePath(opfDir, ncxItem.href);
+      const ncxBytes = readEntry(ncxPath);
+      if (ncxBytes) {
+        try {
+          const ncxDoc = parseXml(decodeText(ncxBytes));
+          const ncxDir = dirname(ncxPath);
+          for (const navPoint of elementsByLocalName(ncxDoc, "navPoint")) {
+            const navLabel = directChildByLocalName(navPoint, "navLabel");
+            const content = directChildByLocalName(navPoint, "content");
+            if (!navLabel || !content) continue;
+            const textEl = elementsByLocalName(navLabel, "text")[0] ?? navLabel;
+            const src = content.getAttribute("src");
+            if (src) pushTocEntry(textEl.textContent ?? "", src, ncxDir);
+          }
+        } catch {
+          // 忽略 NCX 解析错误
+        }
+      }
+    }
+  }
+  if (toc.length === 0) {
+    chapters.forEach((_, i) => toc.push({ label: t("epub.chapterFallback", { n: i + 1 }), chapter: i }));
+  }
+  return { title, chapters, blobUrls, toc };
+}

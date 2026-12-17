@@ -1,0 +1,10 @@
+{
+  "bundle": {
+    "targets": ["dmg"],
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns"],
+    "resources": ["vendor/macos-arm64/libpdfium.dylib"],
+    "macOS": {
+      "minimumSystemVersion": "11.0"
+    }
+  }
+}
