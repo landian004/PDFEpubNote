@@ -324,7 +324,6 @@ document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
               <textarea id="notes-editor" class="notes-editor" data-i18n-placeholder="notes.pdfPlaceholder" placeholder="在这里用 Markdown / 纯文本记录笔记…&#10;&#10;下方会实时渲染格式，笔记自动保存到 PDF 旁边的 .notes.md 文件。"></textarea>
               <div class="md-cursor-line" aria-hidden="true" hidden></div>
               <div class="md-caret" aria-hidden="true" hidden></div>
-              <div class="md-line-start-caret" aria-hidden="true" hidden></div>
               <div class="md-editor-mirror" aria-hidden="true"><div class="md-editor-mirror-content"></div></div>
               <div class="md-editor-gutter" aria-hidden="true"><div class="md-editor-gutter-content"></div></div>
             </div>
@@ -361,7 +360,6 @@ document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
           <textarea id="note-tab-editor" class="note-tab-editor" data-i18n-placeholder="noteTab.placeholder" placeholder="在这里用 Markdown 记录笔记，右侧会实时渲染格式…"></textarea>
           <div class="md-cursor-line" aria-hidden="true" hidden></div>
           <div class="md-caret" aria-hidden="true" hidden></div>
-          <div class="md-line-start-caret" aria-hidden="true" hidden></div>
           <div class="md-editor-mirror" aria-hidden="true"><div class="md-editor-mirror-content"></div></div>
           <div class="md-editor-gutter" aria-hidden="true"><div class="md-editor-gutter-content"></div></div>
         </div>
@@ -445,7 +443,6 @@ document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
                 <textarea id="epub-notes-editor" class="notes-editor" data-i18n-placeholder="notes.epubPlaceholder" placeholder="在这里用 Markdown 记录 EPUB 笔记…&#10;&#10;下方会实时渲染格式，笔记自动保存到 EPUB 旁边的 .notes.md 文件。"></textarea>
                 <div class="md-cursor-line" aria-hidden="true" hidden></div>
                 <div class="md-caret" aria-hidden="true" hidden></div>
-                <div class="md-line-start-caret" aria-hidden="true" hidden></div>
                 <div class="md-editor-mirror" aria-hidden="true"><div class="md-editor-mirror-content"></div></div>
                 <div class="md-editor-gutter" aria-hidden="true"><div class="md-editor-gutter-content"></div></div>
               </div>
@@ -2880,7 +2877,6 @@ interface EditorOverlayParts {
   gutterContent: HTMLElement;
   cursorLine: HTMLElement | null;
   caret: HTMLElement | null;
-  lineStartCaret: HTMLElement | null;
 }
 
 const MARKDOWN_EDITORS: HTMLTextAreaElement[] = [annEditor, noteTabEditor, epubNotesEditor];
@@ -2899,8 +2895,7 @@ function editorOverlayParts(ta: HTMLTextAreaElement): EditorOverlayParts | null 
   if (!mirror || !mirrorContent || !gutter || !gutterContent) return null;
   const cursorLine = shell.querySelector<HTMLElement>(".md-cursor-line");
   const caret = shell.querySelector<HTMLElement>(".md-caret");
-  const lineStartCaret = shell.querySelector<HTMLElement>(".md-line-start-caret");
-  return { shell, area, mirror, mirrorContent, gutter, gutterContent, cursorLine, caret, lineStartCaret };
+  return { shell, area, mirror, mirrorContent, gutter, gutterContent, cursorLine, caret };
 }
 
 function caretLineIndex(ta: HTMLTextAreaElement): number {
@@ -3012,25 +3007,23 @@ function measureCaretProbe(
   return rect.width === 0 && rect.height === 0 ? null : rect;
 }
 
-/** 绘制加粗的闪烁光标；开启当前行边框时同时在行首显示闪烁光标 */
+/** 绘制加粗的闪烁光标 */
 function updateCaretOverlay(ta: HTMLTextAreaElement): void {
   const parts = editorOverlayParts(ta);
   if (!parts) return;
-  const { caret, lineStartCaret, area, mirrorContent } = parts;
-  if (!caret || !lineStartCaret) return;
+  const { caret, area, mirrorContent } = parts;
+  if (!caret) return;
   const focused = document.activeElement === ta;
   const visible =
     ta.getClientRects().length > 0 && ta.clientWidth > 0 && ta.clientHeight > 0;
   if (!focused || !visible || mirrorContent.dataset.ready !== "1") {
     caret.hidden = true;
-    lineStartCaret.hidden = true;
     return;
   }
   const { lineIndex, offsetInLine } = caretOffsetInfo(ta);
   const lineEl = mirrorContent.children[lineIndex] as HTMLElement | undefined;
   if (!lineEl) {
     caret.hidden = true;
-    lineStartCaret.hidden = true;
     return;
   }
   const cs = getComputedStyle(ta);
@@ -3058,22 +3051,6 @@ function updateCaretOverlay(ta: HTMLTextAreaElement): void {
       caret.style.height = `${bottom - top}px`;
     }
   }
-
-  if (!markdownShowCursorLine) {
-    lineStartCaret.hidden = true;
-    return;
-  }
-  const lineRect = lineEl.getBoundingClientRect();
-  const startTop = Math.max(lineRect.top, visibleTop);
-  const startBottom = Math.min(lineRect.top + lineHeightPx, visibleBottom);
-  if (startBottom <= startTop) {
-    lineStartCaret.hidden = true;
-    return;
-  }
-  lineStartCaret.hidden = false;
-  lineStartCaret.style.left = `${lineRect.left - areaRect.left + 1}px`;
-  lineStartCaret.style.top = `${startTop - areaRect.top}px`;
-  lineStartCaret.style.height = `${startBottom - startTop}px`;
 }
 
 /** 逐逻辑行构建编辑区镜像（空白标记）与行号文本，保证换行行号对齐 */
@@ -3155,7 +3132,6 @@ function layoutMarkdownEditorOverlay(ta: HTMLTextAreaElement, rebuild = false): 
     mirrorContent.dataset.ready = "";
     if (parts.cursorLine) parts.cursorLine.hidden = true;
     if (parts.caret) parts.caret.hidden = true;
-    if (parts.lineStartCaret) parts.lineStartCaret.hidden = true;
     return;
   }
   if (rebuild || mirrorContent.dataset.ready !== "1") {
@@ -3237,7 +3213,6 @@ for (const ta of MARKDOWN_EDITORS) {
     layoutMarkdownEditorOverlay(ta, false);
     const parts = editorOverlayParts(ta);
     if (parts?.caret) parts.caret.hidden = true;
-    if (parts?.lineStartCaret) parts.lineStartCaret.hidden = true;
   });
   ta.addEventListener("scroll", () => {
     const parts = editorOverlayParts(ta);
