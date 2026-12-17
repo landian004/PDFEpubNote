@@ -3,6 +3,7 @@
   --panel-height: 320px;
   --toolbar-h: 48px;
   --note-font-size: 13px;
+  --note-editor-font: var(--mono);
   --ann-font-size: 13px;
   --bg: #eef1f5;
   --panel-bg: #ffffff;
@@ -511,6 +512,11 @@ body.resizing-y {
   flex-shrink: 0;
 }
 
+#app.md-toolbar-hidden .note-workspace-header,
+#app.md-toolbar-hidden .notes-toolbar {
+  display: none;
+}
+
 .note-workspace-title {
   font-size: 13px;
   font-weight: 600;
@@ -596,7 +602,7 @@ body.resizing .note-tab-splitter {
   padding: 18px 22px;
   border: none;
   background: #fafbfc;
-  font-family: var(--mono);
+  font-family: var(--note-editor-font);
   font-size: var(--note-font-size);
   line-height: 1.75;
   color: var(--text);
@@ -1770,6 +1776,39 @@ body.resizing .workspace.panel-bottom .notes-split::after {
   border-color: var(--accent);
 }
 
+.font-family-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  font-size: 11px;
+  color: #94a3b8;
+  white-space: nowrap;
+}
+
+.font-family-wrap select {
+  height: 24px;
+  max-width: 122px;
+  padding: 0 4px;
+  border: 1px solid #d5dce5;
+  border-radius: 5px;
+  background: #ffffff;
+  font-family: inherit;
+  font-size: 12px;
+  color: var(--text);
+  outline: none;
+  cursor: pointer;
+}
+
+.font-family-wrap select:focus {
+  border-color: var(--accent);
+}
+
+.notes-toolbar .font-size-wrap,
+.note-workspace-header .font-size-wrap {
+  margin-left: 0;
+}
+
 .notes-live {
   flex: 1;
   min-height: 0;
@@ -1824,7 +1863,7 @@ body.resizing-y .notes-split::after {
   border: 1px solid var(--border);
   border-radius: 8px;
   background: #fafbfc;
-  font-family: var(--mono);
+  font-family: var(--note-editor-font);
   font-size: var(--note-font-size);
   line-height: 1.7;
   color: var(--text);
@@ -1920,7 +1959,7 @@ body.resizing-y .notes-split::after {
 }
 
 .md-editor-mirror-content {
-  font-family: var(--mono);
+  font-family: var(--note-editor-font);
   font-size: var(--note-font-size);
   line-height: 1.7;
   color: var(--text);

@@ -135,6 +135,47 @@ const EPUB_FONT_FAMILY_OPTIONS_HTML = EPUB_FONT_FAMILIES.map(
   (f) => `<option value="${f.value}" data-i18n="${f.labelKey}">${t(f.labelKey)}</option>`,
 ).join("");
 
+const NOTE_EDITOR_FONTS: { value: string; labelKey: string; css: string }[] = [
+  {
+    value: "mono",
+    labelKey: "notes.font.mono",
+    css: '"Cascadia Code", Consolas, "SF Mono", Menlo, "DejaVu Sans Mono", "Noto Sans Mono CJK SC", monospace',
+  },
+  {
+    value: "msyh",
+    labelKey: "notes.font.msyh",
+    css: '"Microsoft YaHei", "微软雅黑", "PingFang SC", "Noto Sans CJK SC", "Noto Sans SC", sans-serif',
+  },
+  {
+    value: "simsun",
+    labelKey: "notes.font.simsun",
+    css: '"SimSun", "Songti SC", "Noto Serif CJK SC", "Source Han Serif SC", serif',
+  },
+  {
+    value: "simhei",
+    labelKey: "notes.font.simhei",
+    css: '"SimHei", "Heiti SC", "PingFang SC", "Noto Sans CJK SC", "Noto Sans SC", sans-serif',
+  },
+  {
+    value: "kaiti",
+    labelKey: "notes.font.kaiti",
+    css: '"KaiTi", "STKaiti", "Kaiti SC", "AR PL UKai CN", "Noto Serif CJK SC", serif',
+  },
+  {
+    value: "fangsong",
+    labelKey: "notes.font.fangsong",
+    css: '"FangSong", "STFangsong", "FangSong_GB2312", "Noto Serif CJK SC", serif',
+  },
+  {
+    value: "dengxian",
+    labelKey: "notes.font.dengxian",
+    css: '"DengXian", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Noto Sans SC", sans-serif',
+  },
+];
+const NOTE_EDITOR_FONT_OPTIONS_HTML = NOTE_EDITOR_FONTS.map(
+  (f) => `<option value="${f.value}" data-i18n="${f.labelKey}">${t(f.labelKey)}</option>`,
+).join("");
+
 document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
   <header class="toolbar" id="toolbar">
     <div class="tb-group">
@@ -260,7 +301,9 @@ document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
       </div>
       <div class="panel-body notes-body" id="tab-notes" hidden>
         <div class="notes-toolbar">
-          <button id="btn-insert-ann" class="btn small" data-i18n-title="notes.insertAnnTitle" data-i18n="notes.insertAnn" title="把当前批注以 Markdown 列表插入笔记光标处">插入批注摘要</button>
+          <label class="font-family-wrap" data-i18n-title="notes.fontFamilyTitle" title="Markdown 编辑器字体"><span data-i18n="notes.fontFamily">字体</span>
+            <select class="note-font-family-select" id="note-font-family">${NOTE_EDITOR_FONT_OPTIONS_HTML}</select>
+          </label>
           <label class="font-size-wrap" data-i18n-title="notes.fontSizeTitle" title="Markdown 笔记字体大小"><span data-i18n="notes.fontSize">字号</span>
             <select class="note-font-size-select" id="note-font-size">${FONT_OPTIONS_HTML}</select>
           </label>
@@ -287,6 +330,9 @@ document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
   <section class="note-workspace" id="note-workspace" hidden>
     <div class="note-workspace-header">
       <span class="note-workspace-title" id="note-workspace-title" data-i18n="noteTab.title">Markdown 笔记</span>
+      <label class="font-family-wrap" data-i18n-title="notes.fontFamilyTitle" title="Markdown 编辑器字体"><span data-i18n="notes.fontFamily">字体</span>
+        <select class="note-font-family-select" id="note-tab-font-family">${NOTE_EDITOR_FONT_OPTIONS_HTML}</select>
+      </label>
       <label class="font-size-wrap" data-i18n-title="notes.fontSizeTitle" title="Markdown 笔记字体大小"><span data-i18n="notes.fontSize">字号</span>
         <select class="note-font-size-select" id="note-tab-font-size">${FONT_OPTIONS_HTML}</select>
       </label>
@@ -359,7 +405,9 @@ document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
         </div>
         <div class="panel-body notes-body" id="epub-tab-notes" hidden>
           <div class="notes-toolbar">
-            <button id="epub-btn-insert-ann" class="btn small" data-i18n-title="notes.insertAnnTitle" data-i18n="notes.insertAnn" title="把当前批注以 Markdown 列表插入笔记光标处">插入批注摘要</button>
+            <label class="font-family-wrap" data-i18n-title="notes.fontFamilyTitle" title="Markdown 编辑器字体"><span data-i18n="notes.fontFamily">字体</span>
+              <select class="note-font-family-select" id="epub-note-font-family">${NOTE_EDITOR_FONT_OPTIONS_HTML}</select>
+            </label>
             <label class="font-size-wrap" data-i18n-title="notes.fontSizeTitle" title="Markdown 笔记字体大小"><span data-i18n="notes.fontSize">字号</span>
               <select class="note-font-size-select" id="epub-note-font-size">${FONT_OPTIONS_HTML}</select>
             </label>
@@ -397,6 +445,7 @@ document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
     </div>
     <div class="status-right">
       <button id="btn-toggle-epub-toolbar" class="status-btn status-toolbar-toggle" title="隐藏或显示 EPUB 页面工具栏" hidden>隐藏EPUB工具栏</button>
+      <button id="btn-toggle-md-toolbar" class="status-btn status-toolbar-toggle" title="隐藏或显示 Markdown 工具栏" hidden>隐藏Markdown工具栏</button>
       <button id="btn-toggle-toolbar" class="status-btn status-toolbar-toggle" data-i18n-title="status.toolbarToggleTitle" title="隐藏或显示顶部工具栏">隐藏工具栏</button>
     </div>
   </footer>
@@ -904,6 +953,23 @@ for (const sel of document.querySelectorAll<HTMLSelectElement>(".note-font-size-
   sel.addEventListener("change", () => applyFontSize(Number(sel.value)));
 }
 
+const NOTE_EDITOR_FONT_KEY = "pdfnote:markdownEditorFont";
+
+/** Markdown 编辑器字体设置（PDF / EPUB 笔记面板与独立 Markdown 笔记共用） */
+function applyNoteEditorFont(value: string): void {
+  const font = NOTE_EDITOR_FONTS.find((f) => f.value === value) ?? NOTE_EDITOR_FONTS[0];
+  document.documentElement.style.setProperty("--note-editor-font", font.css);
+  for (const sel of document.querySelectorAll<HTMLSelectElement>(".note-font-family-select")) {
+    sel.value = font.value;
+  }
+  localStorage.setItem(NOTE_EDITOR_FONT_KEY, font.value);
+  refreshAllMarkdownEditorOverlays(true);
+}
+
+for (const sel of document.querySelectorAll<HTMLSelectElement>(".note-font-family-select")) {
+  sel.addEventListener("change", () => applyNoteEditorFont(sel.value));
+}
+
 const ANN_FONT_SIZE_KEY = "pdfnote:annFontSize";
 
 /** 批注页文字字号设置（PDF / EPUB 批注面板共用） */
@@ -1162,6 +1228,17 @@ function refreshTabTitle(tab: DocTab): void {
   if (el) el.textContent = tab.title;
 }
 
+function updateMarkdownToolbarToggleVisibility(): void {
+  const tab = activeTab();
+  const available =
+    !!tab &&
+    (tab.kind === "note" ||
+      (tab.kind === "pdf" && !$("tab-notes").hidden) ||
+      (tab.kind === "epub" && !$("epub-tab-notes").hidden));
+  $("btn-toggle-md-toolbar").hidden = !available;
+  applyMarkdownToolbarVisibility();
+}
+
 function updateStatusBar(): void {
   const tab = activeTab();
   const isPdf = tab?.kind === "pdf";
@@ -1169,6 +1246,7 @@ function updateStatusBar(): void {
   $("status-page-nav").hidden = !isPdf;
   $("btn-toc").hidden = !(isPdf || isEpub);
   $("btn-toggle-epub-toolbar").hidden = !isEpub;
+  updateMarkdownToolbarToggleVisibility();
   if (isPdf) {
     const page = viewer.getCurrentPage();
     const input = $<HTMLInputElement>("status-page-input");
@@ -1448,6 +1526,7 @@ function setEpubPanelTab(tab: "annotations" | "notes"): void {
   $("epub-tab-annotations").hidden = tab !== "annotations";
   $("epub-tab-notes").hidden = tab !== "notes";
   refreshAllMarkdownEditorOverlays(true);
+  updateMarkdownToolbarToggleVisibility();
 }
 
 function highlightEpubSelectedListItem(): void {
@@ -2181,47 +2260,6 @@ epubNotesEditor.addEventListener("input", () => {
   scheduleNotesSave();
   renderEpubNotesPreview();
 });
-$("epub-btn-insert-ann").addEventListener("click", () => {
-  const anns = [...doc.annotations]
-    .filter((a) => a.epub)
-    .sort((a, b) => a.page - b.page || a.createdAt - b.createdAt);
-  if (anns.length === 0) {
-    toast(t("epub.noAnn"));
-    return;
-  }
-  const lines: string[] = [];
-  let lastChapter = -1;
-  for (const ann of anns) {
-    if (ann.page !== lastChapter) {
-      lines.push(t("notes.chapterHeading", { page: ann.page }));
-      lastChapter = ann.page;
-    }
-    const raw = ann.text.trim() || ann.quote?.trim() || "";
-    const text = raw.replace(/\s*\n\s*/g, " ");
-    lines.push(
-      `- **${typeLabel(ann.type)}**${text ? `${t("notes.summarySep")}${text}` : ""}`,
-    );
-  }
-  const block = lines.join("\n") + "\n";
-  const start = epubNotesEditor.selectionStart ?? epubNotesEditor.value.length;
-  const end = epubNotesEditor.selectionEnd ?? start;
-  const before = epubNotesEditor.value.slice(0, start);
-  const after = epubNotesEditor.value.slice(end);
-  let prefix = "";
-  if (before.length > 0) {
-    if (!before.endsWith("\n")) prefix = "\n\n";
-    else if (!before.endsWith("\n\n")) prefix = "\n";
-  }
-  epubNotesEditor.value = before + prefix + block + after;
-  notesText = epubNotesEditor.value;
-  const tab = activeEpubTab();
-  if (tab) tab.notesText = notesText;
-  scheduleNotesSave();
-  renderEpubNotesPreview();
-  epubNotesEditor.focus();
-  epubNotesEditor.selectionStart = epubNotesEditor.selectionEnd = (before + prefix + block).length;
-});
-
 function jumpToPage(page: number): void {
   if (!viewer.hasDocument) return;
   const num = Math.min(viewer.pageCount, Math.max(1, Math.floor(page) || 1));
@@ -2520,6 +2558,7 @@ function setActiveTab(tab: "annotations" | "notes"): void {
   $("tab-annotations").hidden = tab !== "annotations";
   $("tab-notes").hidden = tab !== "notes";
   refreshAllMarkdownEditorOverlays(true);
+  updateMarkdownToolbarToggleVisibility();
 }
 
 for (const btn of document.querySelectorAll<HTMLButtonElement>(".panel-tab")) {
@@ -2542,46 +2581,6 @@ annEditor.addEventListener("input", () => {
   if (tab) tab.notesText = notesText;
   scheduleNotesSave();
   renderNotesPreview();
-});
-
-$("btn-insert-ann").addEventListener("click", () => {
-  const anns = [...doc.annotations].sort((a, b) => a.page - b.page || a.createdAt - b.createdAt);
-  if (anns.length === 0) {
-    toast(t("ann.pdfInsertEmpty"));
-    return;
-  }
-  const lines: string[] = [];
-  let lastPage = -1;
-  for (const ann of anns) {
-    if (ann.page !== lastPage) {
-      lines.push(t("notes.pageHeading", { page: ann.page }));
-      lastPage = ann.page;
-    }
-    const raw = ann.text.trim() || ann.quote?.trim() || "";
-    const text = raw.replace(/\s*\n\s*/g, " ");
-    lines.push(
-      `- **${typeLabel(ann.type)}**${text ? `${t("notes.summarySep")}${text}` : ""}`,
-    );
-  }
-  const block = lines.join("\n") + "\n";
-  const start = annEditor.selectionStart ?? annEditor.value.length;
-  const end = annEditor.selectionEnd ?? start;
-  const before = annEditor.value.slice(0, start);
-  const after = annEditor.value.slice(end);
-  // 保证摘要块与上文之间有空行，避免 Markdown 标题紧贴列表
-  let prefix = "";
-  if (before.length > 0) {
-    if (!before.endsWith("\n")) prefix = "\n\n";
-    else if (!before.endsWith("\n\n")) prefix = "\n";
-  }
-  annEditor.value = before + prefix + block + after;
-  notesText = annEditor.value;
-  const tab = activePdfTab();
-  if (tab) tab.notesText = notesText;
-  scheduleNotesSave();
-  renderNotesPreview();
-  annEditor.focus();
-  annEditor.selectionStart = annEditor.selectionEnd = (before + prefix + block).length;
 });
 
 /* ---------------- 分屏布局与拖拽 ---------------- */
@@ -3163,6 +3162,27 @@ $("btn-toggle-epub-toolbar").addEventListener("click", () => {
   epubToolbarHidden = !epubToolbarHidden;
   localStorage.setItem(EPUB_TOOLBAR_KEY, epubToolbarHidden ? "1" : "0");
   applyEpubToolbarVisibility();
+});
+
+/* ---------------- Markdown 工具栏显隐 ---------------- */
+
+const MD_TOOLBAR_KEY = "pdfnote:markdownToolbarHidden";
+let markdownToolbarHidden = localStorage.getItem(MD_TOOLBAR_KEY) === "1";
+
+function applyMarkdownToolbarVisibility(): void {
+  $("app").classList.toggle("md-toolbar-hidden", markdownToolbarHidden);
+  const btn = $("btn-toggle-md-toolbar");
+  btn.textContent = markdownToolbarHidden ? t("status.mdToolbarShow") : t("status.mdToolbarHide");
+  btn.title = markdownToolbarHidden
+    ? t("status.mdToolbarShowTitle")
+    : t("status.mdToolbarHideTitle");
+}
+applyMarkdownToolbarVisibility();
+$("btn-toggle-md-toolbar").addEventListener("click", () => {
+  markdownToolbarHidden = !markdownToolbarHidden;
+  localStorage.setItem(MD_TOOLBAR_KEY, markdownToolbarHidden ? "1" : "0");
+  applyMarkdownToolbarVisibility();
+  refreshAllMarkdownEditorOverlays(true);
 });
 
 /* ---------------- 关于 ---------------- */
@@ -3866,6 +3886,7 @@ function applyLanguage(): void {
   applyMarkdownWhitespace();
   applyMarkdownLineNumbers();
   applyEpubToolbarVisibility();
+  applyMarkdownToolbarVisibility();
   applyToolbarVisibilityLabels();
   syncUntitledNoteTitles();
   renderTabs();
@@ -4015,6 +4036,7 @@ window.addEventListener("beforeunload", () => {
 /* ---------------- 初始化 ---------------- */
 
 applyFontSize(Number(localStorage.getItem(FONT_SIZE_KEY)) || 13);
+applyNoteEditorFont(localStorage.getItem(NOTE_EDITOR_FONT_KEY) || "mono");
 applyAnnFontSize(Number(localStorage.getItem(ANN_FONT_SIZE_KEY)) || 13);
 setTool("select");
 setInteractionMode("text");
