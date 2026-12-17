@@ -450,6 +450,50 @@ export class PdfViewer {
     }
   }
 
+  /** 滚动到指定页上的批注位置（页面点坐标），使批注位于可视区域中央 */
+  scrollToAnnotation(page: number, rect: { x: number; y: number; w: number; h: number }): void {
+    const shell = this.pages.find((p) => p.num === page);
+    if (!shell) return;
+    const scrollEl = this.opts.scrollEl;
+    const scrollRect = scrollEl.getBoundingClientRect();
+    const pageRect = shell.cropEl.getBoundingClientRect();
+    const m = this.opts.getMargins(page);
+    const zoom = shell.zoom;
+    const pageTop = scrollEl.scrollTop + (pageRect.top - scrollRect.top);
+    const pageLeft = scrollEl.scrollLeft + (pageRect.left - scrollRect.left);
+    const annTop = (rect.y - m.top) * zoom;
+    const annLeft = (rect.x - m.left) * zoom;
+    const annW = Math.max(1, rect.w * zoom);
+    const annH = Math.max(1, rect.h * zoom);
+    const clampedTop = Math.min(Math.max(annTop, 0), Math.max(0, pageRect.height - annH));
+    const clampedLeft = Math.min(Math.max(annLeft, 0), Math.max(0, pageRect.width - annW));
+    const viewportH = scrollEl.clientHeight;
+    const viewportW = scrollEl.clientWidth;
+    const maxScrollTop = Math.max(0, scrollEl.scrollHeight - viewportH);
+    const maxScrollLeft = Math.max(0, scrollEl.scrollWidth - viewportW);
+    const top = Math.min(
+      maxScrollTop,
+      Math.max(0, pageTop + clampedTop + annH / 2 - viewportH / 2),
+    );
+    const left = Math.min(
+      maxScrollLeft,
+      Math.max(0, pageLeft + clampedLeft + annW / 2 - viewportW / 2),
+    );
+    const farJump =
+      Math.abs(page - this.currentPage) > 2 || Math.abs(top - scrollEl.scrollTop) > viewportH * 3;
+    this.setCurrentPage(page);
+    shell.visible = true;
+    if (farJump) {
+      this.renderQueue = [];
+      scrollEl.scrollTop = top;
+      scrollEl.scrollLeft = left;
+      if (!shell.rendered) this.enqueueRender(shell, true);
+    } else {
+      scrollEl.scrollTo({ top, left, behavior: "smooth" });
+      if (!shell.rendered) this.enqueueRender(shell, true);
+    }
+  }
+
   /** 使用 PDF 引擎自动计算裁切边距（全部页或指定页） */
   async getAutoCrop(page?: number): Promise<Record<number, Margins>> {
     if (!this.engine) return {};

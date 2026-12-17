@@ -895,7 +895,7 @@ async function confirmAndDeleteAnnotation(id: string, kind: "pdf" | "epub"): Pro
   else deleteEpubAnnotation(id);
 }
 
-function selectAnnotation(id: string | null): void {
+function selectAnnotation(id: string | null, revealInPage = false): void {
   selectedId = id;
   if (id) {
     textSelector.clear();
@@ -904,7 +904,13 @@ function selectAnnotation(id: string | null): void {
   annotator.refreshSelection();
   highlightSelectedListItem();
   const ann = id ? doc.annotations.find((a) => a.id === id) : undefined;
-  if (ann && ann.page !== viewer.getCurrentPage()) viewer.scrollToPage(ann.page);
+  if (ann) {
+    if (revealInPage && activeTab()?.kind === "pdf" && viewer.hasDocument) {
+      viewer.scrollToAnnotation(ann.page, ann);
+    } else if (ann.page !== viewer.getCurrentPage()) {
+      viewer.scrollToPage(ann.page);
+    }
+  }
 }
 
 /* ---------------- 视图组件 ---------------- */
@@ -1045,7 +1051,7 @@ function renderAnnotationList(): void {
       if (selectedId !== ann.id) selectAnnotation(ann.id);
     });
 
-    item.addEventListener("click", () => selectAnnotation(ann.id));
+    item.addEventListener("click", () => selectAnnotation(ann.id, true));
     item.append(head);
     if (ann.quote) {
       const quote = document.createElement("div");
