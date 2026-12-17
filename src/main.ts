@@ -17,13 +17,17 @@ import {
 } from "./i18n";
 import {
   baseName,
+  createNoteFile,
   deleteAppNote,
   getNotesDir,
   listAppNotes,
   loadAnnotations,
+  loadAppNote,
   loadNotes,
+  pathExists,
   pickEpub,
   pickMarkdownFile,
+  pickNewNotePath,
   pickPdf,
   readPdf,
   readTextFile,
@@ -223,6 +227,7 @@ document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
             <button id="btn-open-empty" class="btn primary large" data-i18n="empty.openPdf">打开 PDF 文件</button>
             <button id="btn-open-epub-empty" class="btn large" data-i18n="empty.openEpub">打开 EPUB 电子书</button>
             <button id="btn-open-note-empty" class="btn large" data-i18n="empty.openNote">打开 Markdown 笔记</button>
+            <button id="btn-new-note-empty" class="btn large" data-i18n="empty.newNote">新建 Markdown 笔记</button>
           </div>
           <div class="recent-section" id="recent-section" hidden>
             <div class="recent-title" data-i18n="recent.title">最近打开</div>
@@ -469,6 +474,7 @@ let tabs: DocTab[] = [];
 let activeTabId: string | null = null;
 let viewerLoadedPath: string | null = null;
 let tabSeq = 0;
+let sessionRestoreDone = false;
 
 let currentPath: string | null = null;
 let doc: AnnotationDoc = createEmptyDoc("");
@@ -1021,6 +1027,75 @@ toolColorInput.addEventListener("input", () => {
 
 /* ---------------- 文档选项卡 ---------------- */
 
+const OPEN_TABS_KEY = "pdfnote:openTabs";
+
+interface PersistedTabEntry {
+  kind: TabKind;
+  path?: string;
+  filePath?: string;
+  noteId?: string;
+  active?: boolean;
+}
+
+function persistOpenTabs(): void {
+  if (!sessionRestoreDone) return;
+  const entries: PersistedTabEntry[] = tabs.map((tab) => {
+    const active = tab.id === activeTabId;
+    if (tab.kind === "pdf") return { kind: "pdf", path: tab.path, active };
+    if (tab.kind === "epub") return { kind: "epub", path: tab.path, active };
+    return {
+      kind: "note",
+      filePath: tab.filePath ?? undefined,
+      noteId: tab.noteId,
+      active,
+    };
+  });
+  try {
+    localStorage.setItem(
+      OPEN_TABS_KEY,
+      JSON.stringify({ version: 1, tabs: entries }),
+    );
+  } catch (err) {
+    console.warn("保存打开的标签页失败", err);
+  }
+}
+
+function loadPersistedTabs(): PersistedTabEntry[] | null {
+  let raw: string | null;
+  try {
+    raw = localStorage.getItem(OPEN_TABS_KEY);
+  } catch {
+    return null;
+  }
+  if (raw === null) return null;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    const list = Array.isArray(parsed)
+      ? parsed
+      : (parsed as { tabs?: unknown } | null)?.tabs;
+    if (!Array.isArray(list)) return [];
+    const out: PersistedTabEntry[] = [];
+    for (const item of list) {
+      if (!item || typeof item !== "object") continue;
+      const rec = item as Record<string, unknown>;
+      const active = rec.active === true;
+      if (rec.kind === "pdf" || rec.kind === "epub") {
+        if (typeof rec.path === "string" && rec.path) {
+          out.push({ kind: rec.kind, path: rec.path, active });
+        }
+      } else if (rec.kind === "note") {
+        const filePath =
+          typeof rec.filePath === "string" && rec.filePath ? rec.filePath : undefined;
+        const noteId = typeof rec.noteId === "string" && rec.noteId ? rec.noteId : undefined;
+        if (filePath || noteId) out.push({ kind: "note", filePath, noteId, active });
+      }
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
 function nextTabId(): string {
   tabSeq++;
   return `tab-${Date.now().toString(36)}-${tabSeq}`;
@@ -1077,6 +1152,7 @@ function renderTabs(): void {
     list.append(el);
   }
   updateToolbarState();
+  persistOpenTabs();
 }
 
 function refreshTabTitle(tab: DocTab): void {
@@ -1690,6 +1766,43 @@ async function createNewNoteTab(): Promise<void> {
   noteTabEditor.focus();
 }
 
+function ensureMarkdownExtension(path: string): string {
+  return /\.(md|markdown)$/i.test(path) ? path : `${path}.md`;
+}
+
+/** 空白页“新建 Markdown 笔记”：先选择保存目录/文件名，再在该位置创建笔记 */
+async function createNewNoteInChosenDir(): Promise<void> {
+  const defaultName = `${t("noteTab.untitled")}.md`;
+  let picked: string | null = null;
+  try {
+    picked = await pickNewNotePath(defaultName);
+  } catch (err) {
+    toast(t("toast.openDialogFailed", { err: String(err) }));
+    return;
+  }
+  if (!picked) return;
+  const path = ensureMarkdownExtension(picked);
+  const existing = tabs.find(
+    (tab): tab is NoteTab => tab.kind === "note" && tab.filePath === path,
+  );
+  if (existing) {
+    await activateTab(existing.id);
+    addRecentFile(path, "note");
+    return;
+  }
+  try {
+    const existingContent = await createNoteFile(path);
+    if (existingContent !== null) toast(t("toast.noteExistsOpened"));
+    const tab = makeNoteTab(existingContent ?? "", path);
+    tabs.push(tab);
+    await activateTab(tab.id);
+    addRecentFile(path, "note");
+    noteTabEditor.focus();
+  } catch (err) {
+    toast(t("toast.createNoteFailed", { err: String(err) }));
+  }
+}
+
 async function openNoteFile(): Promise<void> {
   let path: string | null = null;
   try {
@@ -1733,6 +1846,97 @@ async function restoreAppNotes(): Promise<void> {
   } catch (err) {
     console.error("恢复笔记失败", err);
   }
+}
+
+/** 启动时恢复上次打开的标签页（PDF / EPUB / Markdown 笔记）与活动标签 */
+async function restoreOpenTabs(): Promise<void> {
+  const entries = loadPersistedTabs();
+  if (entries === null) {
+    // 旧版本没有会话记录：保留原有的应用内笔记恢复逻辑
+    await restoreAppNotes();
+    return;
+  }
+  let activeToRestore: DocTab | null = null;
+  for (const entry of entries) {
+    try {
+      if (entry.kind === "pdf" && entry.path) {
+        if (!(await pathExists(entry.path))) continue;
+        const [rawAnnotations, notes] = await Promise.all([
+          loadAnnotations(entry.path),
+          loadNotes(entry.path),
+        ]);
+        let parsed: unknown = null;
+        if (rawAnnotations) {
+          try {
+            parsed = JSON.parse(rawAnnotations);
+          } catch {
+            // 恢复阶段忽略损坏的标注文件
+          }
+        }
+        const tab: PdfTab = {
+          id: nextTabId(),
+          kind: "pdf",
+          title: baseName(entry.path),
+          path: entry.path,
+          doc: normalizeDoc(parsed, baseName(entry.path)),
+          notesText: notes,
+        };
+        tabs.push(tab);
+        if (entry.active) activeToRestore = tab;
+      } else if (entry.kind === "epub" && entry.path) {
+        if (!(await pathExists(entry.path))) continue;
+        const [buffer, rawAnnotations, notes] = await Promise.all([
+          readPdf(entry.path),
+          loadAnnotations(entry.path),
+          loadNotes(entry.path),
+        ]);
+        let parsed: unknown = null;
+        if (rawAnnotations) {
+          try {
+            parsed = JSON.parse(rawAnnotations);
+          } catch {
+            // 恢复阶段忽略损坏的标注文件
+          }
+        }
+        const book = await parseEpub(new Uint8Array(buffer), baseName(entry.path));
+        const tab: EpubTab = {
+          id: nextTabId(),
+          kind: "epub",
+          title: book.title,
+          path: entry.path,
+          chapters: book.chapters,
+          toc: book.toc,
+          blobUrls: book.blobUrls,
+          doc: normalizeDoc(parsed, baseName(entry.path)),
+          notesText: notes,
+        };
+        tabs.push(tab);
+        if (entry.active) activeToRestore = tab;
+      } else if (entry.kind === "note") {
+        if (entry.filePath) {
+          if (!(await pathExists(entry.filePath))) continue;
+          const content = await readTextFile(entry.filePath);
+          const tab = makeNoteTab(content, entry.filePath);
+          tabs.push(tab);
+          if (entry.active) activeToRestore = tab;
+        } else if (entry.noteId) {
+          const content = (await loadAppNote(entry.noteId)) ?? "";
+          const tab = makeNoteTab(content, null, entry.noteId);
+          tabs.push(tab);
+          if (entry.active) activeToRestore = tab;
+        }
+      }
+    } catch (err) {
+      console.warn("恢复标签页失败", entry, err);
+    }
+  }
+  if (tabs.length === 0) {
+    renderTabs();
+    showEmptyWorkspace();
+    return;
+  }
+  renderTabs();
+  await activateTab((activeToRestore ?? tabs[0]).id);
 }
 
 /* ---------------- 打开 / 关闭 PDF ---------------- */
@@ -1863,6 +2067,7 @@ async function openEpubFromPath(path: string): Promise<void> {
 $("btn-open-empty").addEventListener("click", () => void openPdf());
 $("btn-open-epub-empty").addEventListener("click", () => void openEpubFile());
 $("btn-open-note-empty").addEventListener("click", () => void openNoteFile());
+$("btn-new-note-empty").addEventListener("click", () => void createNewNoteInChosenDir());
 $("btn-close-file").addEventListener("click", () => {
   if (activeTabId) void closeTab(activeTabId);
 });
@@ -3818,7 +4023,14 @@ renderTabs();
 showEmptyWorkspace();
 
 void (async () => {
-  await restoreAppNotes();
+  try {
+    await restoreOpenTabs();
+  } catch (err) {
+    console.error("恢复上次打开的标签页失败", err);
+  }
+  sessionRestoreDone = true;
+  renderTabs();
+  persistOpenTabs();
   try {
     const path = await startupPdf();
     if (path) await openPdfFromPath(path);

@@ -75,6 +75,8 @@ interface PageShell {
   zoom: number;
   rendered: boolean;
   rendering: boolean;
+  /** 当前是否位于滚动容器的预渲染范围（含 rootMargin）内 */
+  visible: boolean;
 }
 
 /**
@@ -307,6 +309,13 @@ export class PdfViewer {
   private hiDpi = false;
   private textCache = new Map<number, TextChar[]>();
   private textLoading = new Set<number>();
+  /** 待渲染队列：按当前页距离优先调度，并丢弃已滚出视口的中间页 */
+  private renderQueue: PageShell[] = [];
+  private activeRender: PageShell | null = null;
+  /** 低优先级文字提取队列：避免和可见页面渲染争抢 PDFium 锁 */
+  private textQueue: PageShell[] = [];
+  private textTimer = 0;
+  private textBusy = false;
 
   constructor(opts: PdfViewerOptions) {
     this.opts = opts;
@@ -426,9 +435,19 @@ export class PdfViewer {
     if (!shell) return;
     const scrollRect = this.opts.scrollEl.getBoundingClientRect();
     const pageRect = shell.cropEl.getBoundingClientRect();
-    const top = this.opts.scrollEl.scrollTop + (pageRect.top - scrollRect.top) - 16;
-    this.opts.scrollEl.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
+    const top = Math.max(0, this.opts.scrollEl.scrollTop + (pageRect.top - scrollRect.top) - 16);
+    const farJump = Math.abs(page - this.currentPage) > 2;
     this.setCurrentPage(page);
+    if (farJump) {
+      // 远距离跳转直接定位，避免平滑滚动途径大量中间页触发无效渲染
+      this.renderQueue = [];
+      this.opts.scrollEl.scrollTop = top;
+      shell.visible = true;
+      if (!shell.rendered) this.enqueueRender(shell, true);
+    } else {
+      this.opts.scrollEl.scrollTo({ top, behavior: "smooth" });
+      if (!shell.rendered) this.enqueueRender(shell, true);
+    }
   }
 
   /** 使用 PDF 引擎自动计算裁切边距（全部页或指定页） */
@@ -476,6 +495,10 @@ export class PdfViewer {
   private clearShells(): void {
     this.observer?.disconnect();
     this.observer = null;
+    this.renderQueue = [];
+    this.textQueue = [];
+    window.clearTimeout(this.textTimer);
+    this.textTimer = 0;
     this.opts.onBeforeRebuild?.();
     this.pages = [];
     this.opts.container.innerHTML = "";
@@ -535,6 +558,7 @@ export class PdfViewer {
         zoom: pageZoom,
         rendered: false,
         rendering: false,
+        visible: false,
       });
     }
     this.opts.container.append(fragment);
@@ -544,16 +568,15 @@ export class PdfViewer {
       (entries) => {
         if (gen !== this.generation) return;
         for (const entry of entries) {
-          if (!entry.isIntersecting) continue;
           const num = Number((entry.target as HTMLElement).parentElement?.dataset.page);
           const shell = this.pages.find((p) => p.num === num);
-          if (shell) {
-            this.observer?.unobserve(shell.cropEl);
-            void this.renderPage(shell, gen);
-          }
+          if (!shell) continue;
+          shell.visible = entry.isIntersecting;
+          if (entry.isIntersecting && !shell.rendered) this.enqueueRender(shell);
         }
+        this.pumpRenderQueue();
       },
-      { root: scrollEl, rootMargin: "700px 0px" },
+      { root: scrollEl, rootMargin: "600px 0px" },
     );
     for (const p of this.pages) this.observer.observe(p.cropEl);
 
@@ -567,16 +590,56 @@ export class PdfViewer {
     this.opts.onZoomChange?.(this.getZoom(), this.fitWidth);
   }
 
-  private async renderPage(p: PageShell, gen: number): Promise<void> {
+  private enqueueRender(p: PageShell, prioritize = false): void {
+    if (p.rendered || p.rendering || !this.pages.includes(p)) return;
+    const idx = this.renderQueue.indexOf(p);
+    if (idx >= 0) this.renderQueue.splice(idx, 1);
+    if (prioritize) this.renderQueue.unshift(p);
+    else this.renderQueue.push(p);
+    this.pumpRenderQueue();
+  }
+
+  private pumpRenderQueue(): void {
+    if (this.activeRender) return;
+    // 丢弃已经滚出视口的中间页，避免快速滚动或跳页时堆积无效渲染
+    this.renderQueue = this.renderQueue.filter(
+      (p) =>
+        !p.rendered &&
+        !p.rendering &&
+        this.pages.includes(p) &&
+        (p.visible || p.num === this.currentPage),
+    );
+    if (this.renderQueue.length === 0) return;
+    let bestIdx = 0;
+    let bestScore = Infinity;
+    for (let i = 0; i < this.renderQueue.length; i++) {
+      const p = this.renderQueue[i];
+      const score = p.num === this.currentPage ? -1 : Math.abs(p.num - this.currentPage);
+      if (score < bestScore) {
+        bestScore = score;
+        bestIdx = i;
+      }
+    }
+    const [next] = this.renderQueue.splice(bestIdx, 1);
+    this.activeRender = next;
+    next.rendering = true;
+    void this.renderShell(next, this.generation);
+  }
+
+  private async renderShell(p: PageShell, gen: number): Promise<void> {
     const engine = this.engine;
-    if (!engine || p.rendering || p.rendered) return;
-    p.rendering = true;
+    if (!engine || gen !== this.generation) {
+      p.rendering = false;
+      if (this.activeRender === p) this.activeRender = null;
+      this.pumpRenderQueue();
+      return;
+    }
     try {
       const dpr = this.getRenderDpr();
       const canvas = p.canvas;
       const zoom = p.zoom;
       await engine.render(p.num, zoom * dpr, canvas);
-      if (gen !== this.generation) return;
+      if (gen !== this.generation || this.engine !== engine) return;
 
       canvas.style.width = `${p.fullW * zoom}px`;
       canvas.style.height = `${p.fullH * zoom}px`;
@@ -600,20 +663,8 @@ export class PdfViewer {
       const cached = this.textCache.get(p.num);
       if (cached) {
         this.opts.onTextReady?.(p.num, cached);
-      } else if (!this.textLoading.has(p.num)) {
-        this.textLoading.add(p.num);
-        void engine
-          .extractText(p.num)
-          .then((chars) => {
-            if (this.engine !== engine) return;
-            this.textCache.set(p.num, chars);
-            this.textLoading.delete(p.num);
-            if (gen === this.generation) this.opts.onTextReady?.(p.num, chars);
-          })
-          .catch((err) => {
-            this.textLoading.delete(p.num);
-            console.warn(`提取第 ${p.num} 页文字失败`, err);
-          });
+      } else {
+        this.queueTextExtraction(p);
       }
     } catch (err) {
       if (gen === this.generation && (err as Error)?.name !== "RenderingCancelledException") {
@@ -621,6 +672,64 @@ export class PdfViewer {
       }
     } finally {
       p.rendering = false;
+      if (this.activeRender === p) this.activeRender = null;
+      this.pumpRenderQueue();
+    }
+  }
+
+  private queueTextExtraction(p: PageShell): void {
+    if (this.textCache.has(p.num) || this.textLoading.has(p.num)) return;
+    if (!this.textQueue.includes(p)) this.textQueue.push(p);
+    this.scheduleTextPump();
+  }
+
+  private scheduleTextPump(): void {
+    if (this.textTimer || this.textBusy) return;
+    const gen = this.generation;
+    this.textTimer = window.setTimeout(() => {
+      this.textTimer = 0;
+      if (gen !== this.generation) return;
+      if (this.activeRender || this.renderQueue.length > 0) {
+        this.scheduleTextPump();
+        return;
+      }
+      void this.pumpTextQueue(gen);
+    }, 80);
+  }
+
+  private async pumpTextQueue(gen: number): Promise<void> {
+    if (this.textBusy) return;
+    const engine = this.engine;
+    if (!engine || gen !== this.generation) return;
+    while (this.textQueue.length > 0) {
+      if (gen !== this.generation || this.engine !== engine) return;
+      if (this.activeRender || this.renderQueue.length > 0) {
+        this.scheduleTextPump();
+        return;
+      }
+      const shell = this.textQueue.shift()!;
+      const num = shell.num;
+      const cached = this.textCache.get(num);
+      if (cached) {
+        this.opts.onTextReady?.(num, cached);
+        continue;
+      }
+      if (this.textLoading.has(num)) continue;
+      this.textLoading.add(num);
+      this.textBusy = true;
+      try {
+        const chars = await engine.extractText(num);
+        if (this.engine !== engine) return;
+        this.textCache.set(num, chars);
+        if (gen === this.generation && this.pages.some((p) => p.num === num)) {
+          this.opts.onTextReady?.(num, chars);
+        }
+      } catch (err) {
+        console.warn(`提取第 ${num} 页文字失败`, err);
+      } finally {
+        this.textLoading.delete(num);
+        this.textBusy = false;
+      }
     }
   }
 

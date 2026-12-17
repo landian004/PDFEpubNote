@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { open } from "@tauri-apps/plugin-dialog";
+import { open, save } from "@tauri-apps/plugin-dialog";
 import { t } from "./i18n";
 import type { Margins, TextChar } from "./types";
 
@@ -208,6 +208,46 @@ export async function writeTextFile(path: string, content: string): Promise<void
     return;
   }
   localStorage.setItem(`pdfnote:dev:textfile:${path}`, content);
+}
+
+/** 选择目录与文件名以新建 Markdown 笔记；返回完整路径，取消时返回 null */
+export async function pickNewNotePath(defaultName: string): Promise<string | null> {
+  if (isTauri()) {
+    const selected = await save({
+      defaultPath: defaultName,
+      filters: [{ name: t("dialog.filterMarkdown"), extensions: ["md", "markdown"] }],
+    });
+    return typeof selected === "string" ? selected : null;
+  }
+  const dir = window.prompt(t("dialog.newNoteDirPrompt"), "");
+  if (dir === null) return null;
+  const cleaned = dir.trim().replace(/[\\/]+$/, "");
+  if (!cleaned) return null;
+  return `${cleaned}/${defaultName}`;
+}
+
+/** 判断本地文件是否存在 */
+export async function pathExists(path: string): Promise<boolean> {
+  if (isTauri()) {
+    return invoke<boolean>("path_exists", { path });
+  }
+  if (devFiles.has(path)) return true;
+  return localStorage.getItem(`pdfnote:dev:textfile:${path}`) !== null;
+}
+
+/**
+ * 在指定路径新建笔记文件。
+ * 文件不存在时创建空文件并返回 null；若已存在则返回已有内容（不覆盖原文件）。
+ */
+export async function createNoteFile(path: string): Promise<string | null> {
+  if (isTauri()) {
+    return invoke<string | null>("create_note_file", { path });
+  }
+  const key = `pdfnote:dev:textfile:${path}`;
+  const existing = localStorage.getItem(key);
+  if (existing !== null) return existing;
+  localStorage.setItem(key, "");
+  return null;
 }
 
 export interface AppNoteRecord {

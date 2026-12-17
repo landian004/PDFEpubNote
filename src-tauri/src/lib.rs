@@ -430,6 +430,34 @@ fn write_text_file(path: String, content: String) -> Result<(), String> {
     fs::write(&path, content).map_err(|e| format!("保存文本文件失败: {e}"))
 }
 
+/// 判断文件是否存在（用于启动恢复标签时跳过已被删除的文件）
+#[tauri::command]
+fn path_exists(path: String) -> bool {
+    PathBuf::from(path).is_file()
+}
+
+/// 在指定路径新建 Markdown 笔记文件。
+/// 文件不存在时创建空文件并返回 None；文件已存在时返回其原内容（避免覆盖已有笔记）。
+#[tauri::command]
+fn create_note_file(path: String) -> Result<Option<String>, String> {
+    let p = PathBuf::from(&path);
+    if p.exists() {
+        if p.is_dir() {
+            return Err("所选路径是文件夹，请指定 .md 文件名".to_string());
+        }
+        return fs::read_to_string(&p)
+            .map(Some)
+            .map_err(|e| format!("读取已有笔记失败: {e}"));
+    }
+    if let Some(parent) = p.parent() {
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent).map_err(|e| format!("创建笔记目录失败: {e}"))?;
+        }
+    }
+    fs::write(&p, "").map_err(|e| format!("新建笔记失败: {e}"))?;
+    Ok(None)
+}
+
 #[derive(Serialize)]
 struct AppNote {
     id: String,
@@ -536,6 +564,8 @@ pub fn run() {
             save_notes,
             read_text_file,
             write_text_file,
+            path_exists,
+            create_note_file,
             save_app_note,
             load_app_note,
             get_notes_dir,
