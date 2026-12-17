@@ -1,4 +1,4 @@
-import "./style.css";
+﻿import "./style.css";
 import alipayImg from "./assets/alipay.jpg";
 import wechatPayImg from "./assets/wechat-pay.png";
 import { marked } from "marked";
@@ -251,7 +251,7 @@ document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
 
   <nav class="tab-bar" id="tab-bar">
     <div class="tab-list" id="tab-list"></div>
-    <button id="tab-add" class="tab-add-btn" data-i18n-title="tab.addTitle" title="打开新的页面（PDF 或 Markdown 笔记）">+</button>
+    <button id="tab-add" class="tab-add-btn" data-i18n-title="tab.addTitle" title="打开起始空白页">+</button>
   </nav>
 
   <main class="workspace" id="workspace">
@@ -307,15 +307,21 @@ document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
           <label class="font-size-wrap" data-i18n-title="notes.fontSizeTitle" title="Markdown 笔记字体大小"><span data-i18n="notes.fontSize">字号</span>
             <select class="note-font-size-select" id="note-font-size">${FONT_OPTIONS_HTML}</select>
           </label>
+          <label class="md-line-height-wrap" data-i18n-title="notes.lineHeightTitle" title="Markdown 编辑器行间距（1–2.5 倍）"><span data-i18n="notes.lineHeight">行距</span>
+            <input class="note-line-height-range" id="notes-line-height" type="range" min="1" max="2.5" step="0.1" value="1.7" />
+            <span class="note-line-height-value">1.7x</span>
+          </label>
           <button class="btn small note-swap-btn" id="notes-swap-order" data-i18n-title="notes.swapTitle" title="交换 Markdown 编辑区与预览区位置">交换位置</button>
           <button class="btn small note-preview-btn" id="notes-preview-toggle" data-i18n-title="notes.hidePreviewTitle" title="隐藏 Markdown 预览窗格">隐藏预览</button>
           <button class="btn small note-whitespace-btn" id="notes-whitespace-toggle" data-i18n="notes.whitespace" title="渲染空白：显示空格（·）、制表符（→）和换行符（↵）">渲染空白</button>
           <button class="btn small note-line-numbers-btn" id="notes-line-numbers-toggle" data-i18n="notes.lineNumbers" title="显示 Markdown 编辑器行号">行号</button>
+          <button class="btn small note-cursor-line-btn" id="notes-cursor-line-toggle" data-i18n="notes.cursorLine" data-i18n-title="notes.cursorLineShowTitle" title="在光标所在行绘制浅灰色边框">当前行边框</button>
         </div>
         <div class="notes-live">
           <div class="md-editor-shell" data-editor-shell>
             <div class="md-editor-area">
               <textarea id="notes-editor" class="notes-editor" data-i18n-placeholder="notes.pdfPlaceholder" placeholder="在这里用 Markdown / 纯文本记录笔记…&#10;&#10;下方会实时渲染格式，笔记自动保存到 PDF 旁边的 .notes.md 文件。"></textarea>
+              <div class="md-cursor-line" aria-hidden="true" hidden></div>
               <div class="md-editor-mirror" aria-hidden="true"><div class="md-editor-mirror-content"></div></div>
               <div class="md-editor-gutter" aria-hidden="true"><div class="md-editor-gutter-content"></div></div>
             </div>
@@ -336,15 +342,21 @@ document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
       <label class="font-size-wrap" data-i18n-title="notes.fontSizeTitle" title="Markdown 笔记字体大小"><span data-i18n="notes.fontSize">字号</span>
         <select class="note-font-size-select" id="note-tab-font-size">${FONT_OPTIONS_HTML}</select>
       </label>
+      <label class="md-line-height-wrap" data-i18n-title="notes.lineHeightTitle" title="Markdown 编辑器行间距（1–2.5 倍）"><span data-i18n="notes.lineHeight">行距</span>
+        <input class="note-line-height-range" id="note-tab-line-height" type="range" min="1" max="2.5" step="0.1" value="1.7" />
+        <span class="note-line-height-value">1.7x</span>
+      </label>
       <button class="btn small note-swap-btn" id="note-swap-order" data-i18n-title="notes.swapTitle" title="交换 Markdown 编辑区与预览区位置">交换位置</button>
       <button class="btn small note-preview-btn" id="note-tab-preview-toggle" data-i18n-title="notes.hidePreviewTitle" title="隐藏 Markdown 预览窗格">隐藏预览</button>
       <button class="btn small note-whitespace-btn" id="note-tab-whitespace-toggle" data-i18n="notes.whitespace" title="渲染空白：显示空格（·）、制表符（→）和换行符（↵）">渲染空白</button>
       <button class="btn small note-line-numbers-btn" id="note-tab-line-numbers-toggle" data-i18n="notes.lineNumbers" title="显示 Markdown 编辑器行号">行号</button>
+      <button class="btn small note-cursor-line-btn" id="note-tab-cursor-line-toggle" data-i18n="notes.cursorLine" data-i18n-title="notes.cursorLineShowTitle" title="在光标所在行绘制浅灰色边框">当前行边框</button>
     </div>
     <div class="note-workspace-body">
       <div class="md-editor-shell" data-editor-shell>
         <div class="md-editor-area">
           <textarea id="note-tab-editor" class="note-tab-editor" data-i18n-placeholder="noteTab.placeholder" placeholder="在这里用 Markdown 记录笔记，右侧会实时渲染格式…"></textarea>
+          <div class="md-cursor-line" aria-hidden="true" hidden></div>
           <div class="md-editor-mirror" aria-hidden="true"><div class="md-editor-mirror-content"></div></div>
           <div class="md-editor-gutter" aria-hidden="true"><div class="md-editor-gutter-content"></div></div>
         </div>
@@ -411,15 +423,21 @@ document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
             <label class="font-size-wrap" data-i18n-title="notes.fontSizeTitle" title="Markdown 笔记字体大小"><span data-i18n="notes.fontSize">字号</span>
               <select class="note-font-size-select" id="epub-note-font-size">${FONT_OPTIONS_HTML}</select>
             </label>
+            <label class="md-line-height-wrap" data-i18n-title="notes.lineHeightTitle" title="Markdown 编辑器行间距（1–2.5 倍）"><span data-i18n="notes.lineHeight">行距</span>
+              <input class="note-line-height-range" id="epub-notes-line-height" type="range" min="1" max="2.5" step="0.1" value="1.7" />
+              <span class="note-line-height-value">1.7x</span>
+            </label>
             <button class="btn small note-swap-btn" id="epub-notes-swap-order" data-i18n-title="notes.swapTitle" title="交换 Markdown 编辑区与预览区位置">交换位置</button>
             <button class="btn small note-preview-btn" id="epub-notes-preview-toggle" data-i18n-title="notes.hidePreviewTitle" title="隐藏 Markdown 预览窗格">隐藏预览</button>
             <button class="btn small note-whitespace-btn" id="epub-notes-whitespace-toggle" data-i18n="notes.whitespace" title="渲染空白：显示空格（·）、制表符（→）和换行符（↵）">渲染空白</button>
             <button class="btn small note-line-numbers-btn" id="epub-notes-line-numbers-toggle" data-i18n="notes.lineNumbers" title="显示 Markdown 编辑器行号">行号</button>
+            <button class="btn small note-cursor-line-btn" id="epub-notes-cursor-line-toggle" data-i18n="notes.cursorLine" data-i18n-title="notes.cursorLineShowTitle" title="在光标所在行绘制浅灰色边框">当前行边框</button>
           </div>
           <div class="notes-live">
             <div class="md-editor-shell" data-editor-shell>
               <div class="md-editor-area">
                 <textarea id="epub-notes-editor" class="notes-editor" data-i18n-placeholder="notes.epubPlaceholder" placeholder="在这里用 Markdown 记录 EPUB 笔记…&#10;&#10;下方会实时渲染格式，笔记自动保存到 EPUB 旁边的 .notes.md 文件。"></textarea>
+                <div class="md-cursor-line" aria-hidden="true" hidden></div>
                 <div class="md-editor-mirror" aria-hidden="true"><div class="md-editor-mirror-content"></div></div>
                 <div class="md-editor-gutter" aria-hidden="true"><div class="md-editor-gutter-content"></div></div>
               </div>
@@ -1190,6 +1208,15 @@ function makeNoteTab(content: string, filePath: string | null, noteId?: string):
   };
 }
 
+function moveTab(id: string, delta: number): void {
+  const from = tabs.findIndex((t) => t.id === id);
+  const to = from + delta;
+  if (from < 0 || to < 0 || to >= tabs.length) return;
+  const [tab] = tabs.splice(from, 1);
+  tabs.splice(to, 0, tab);
+  renderTabs();
+}
+
 function renderTabs(): void {
   const list = $("tab-list");
   list.innerHTML = "";
@@ -1210,9 +1237,17 @@ function renderTabs(): void {
     el.addEventListener("contextmenu", (e) => {
       e.preventDefault();
       e.stopPropagation();
-      showContextMenu(e.clientX, e.clientY, [
-        { label: t("menu.closeTab"), action: () => void closeTab(tab.id) },
-      ]);
+      const idx = tabs.findIndex((t) => t.id === tab.id);
+      const menu: MenuEntry[] = [];
+      if (idx > 0) {
+        menu.push({ label: t("menu.moveTabLeft"), action: () => moveTab(tab.id, -1) });
+      }
+      if (idx >= 0 && idx < tabs.length - 1) {
+        menu.push({ label: t("menu.moveTabRight"), action: () => moveTab(tab.id, 1) });
+      }
+      if (menu.length > 0) menu.push({ separator: true });
+      menu.push({ label: t("menu.closeTab"), action: () => void closeTab(tab.id) });
+      showContextMenu(e.clientX, e.clientY, menu);
     });
     el.append(badge, title);
     list.append(el);
@@ -1838,13 +1873,6 @@ async function closeTab(id: string): Promise<void> {
   }
 }
 
-async function createNewNoteTab(): Promise<void> {
-  const tab = makeNoteTab("", null);
-  tabs.push(tab);
-  await activateTab(tab.id);
-  noteTabEditor.focus();
-}
-
 function ensureMarkdownExtension(path: string): string {
   return /\.(md|markdown)$/i.test(path) ? path : `${path}.md`;
 }
@@ -2151,13 +2179,8 @@ $("btn-close-file").addEventListener("click", () => {
   if (activeTabId) void closeTab(activeTabId);
 });
 $("tab-add").addEventListener("click", () => {
-  const rect = $("tab-add").getBoundingClientRect();
-  showContextMenu(rect.left, rect.bottom + 4, [
-    { label: t("menu.openPdf"), action: () => void openPdf() },
-    { label: t("menu.openEpub"), action: () => void openEpubFile() },
-    { label: t("menu.openNote"), action: () => void openNoteFile() },
-    { label: t("menu.newNote"), action: () => void createNewNoteTab() },
-  ]);
+  hideContextMenu();
+  void activateTab(null);
 });
 
 noteTabEditor.addEventListener("input", () => {
@@ -2696,15 +2719,27 @@ const NOTE_WHITESPACE_KEY = "pdfnote:markdownWhitespace";
 let markdownShowWhitespace = localStorage.getItem(NOTE_WHITESPACE_KEY) === "1";
 const NOTE_LINE_NUMBERS_KEY = "pdfnote:markdownLineNumbers";
 let markdownShowLineNumbers = localStorage.getItem(NOTE_LINE_NUMBERS_KEY) === "1";
+const NOTE_LINE_HEIGHT_KEY = "pdfnote:markdownLineHeight";
+const savedMarkdownLineHeight = Number(localStorage.getItem(NOTE_LINE_HEIGHT_KEY));
+let markdownLineHeight =
+  Number.isFinite(savedMarkdownLineHeight) &&
+  savedMarkdownLineHeight >= 1 &&
+  savedMarkdownLineHeight <= 2.5
+    ? Math.round(savedMarkdownLineHeight * 10) / 10
+    : 1.7;
+const NOTE_CURSOR_LINE_KEY = "pdfnote:markdownCursorLine";
+let markdownShowCursorLine = localStorage.getItem(NOTE_CURSOR_LINE_KEY) === "1";
 let noteTabSplitRatio = 0.5;
 let notesSplitRatio = 0.5;
 
 interface EditorOverlayParts {
   shell: HTMLElement;
+  area: HTMLElement;
   mirror: HTMLElement;
   mirrorContent: HTMLElement;
   gutter: HTMLElement;
   gutterContent: HTMLElement;
+  cursorLine: HTMLElement | null;
 }
 
 const MARKDOWN_EDITORS: HTMLTextAreaElement[] = [annEditor, noteTabEditor, epubNotesEditor];
@@ -2715,12 +2750,66 @@ const epubNotesEditorShell = epubNotesEditor.closest<HTMLElement>("[data-editor-
 function editorOverlayParts(ta: HTMLTextAreaElement): EditorOverlayParts | null {
   const shell = ta.closest<HTMLElement>("[data-editor-shell]");
   if (!shell) return null;
+  const area = ta.closest<HTMLElement>(".md-editor-area") ?? shell;
   const mirror = shell.querySelector<HTMLElement>(".md-editor-mirror");
   const mirrorContent = shell.querySelector<HTMLElement>(".md-editor-mirror-content");
   const gutter = shell.querySelector<HTMLElement>(".md-editor-gutter");
   const gutterContent = shell.querySelector<HTMLElement>(".md-editor-gutter-content");
   if (!mirror || !mirrorContent || !gutter || !gutterContent) return null;
-  return { shell, mirror, mirrorContent, gutter, gutterContent };
+  const cursorLine = shell.querySelector<HTMLElement>(".md-cursor-line");
+  return { shell, area, mirror, mirrorContent, gutter, gutterContent, cursorLine };
+}
+
+function caretLineIndex(ta: HTMLTextAreaElement): number {
+  const pos = ta.selectionStart ?? 0;
+  let line = 0;
+  const value = ta.value;
+  const end = Math.min(pos, value.length);
+  for (let i = 0; i < end; i++) {
+    if (value.charCodeAt(i) === 10) line++;
+  }
+  return line;
+}
+
+/** 根据镜像行位置与滚动偏移，在光标所在行绘制浅灰色边框 */
+function updateCursorLineOverlay(ta: HTMLTextAreaElement): void {
+  const parts = editorOverlayParts(ta);
+  if (!parts) return;
+  const cursorLine = parts.cursorLine;
+  if (!cursorLine) return;
+  if (
+    !markdownShowCursorLine ||
+    ta.getClientRects().length === 0 ||
+    ta.clientWidth <= 0 ||
+    ta.clientHeight <= 0
+  ) {
+    cursorLine.hidden = true;
+    return;
+  }
+  const lineEl = parts.mirrorContent.children[caretLineIndex(ta)] as HTMLElement | undefined;
+  if (!lineEl) {
+    cursorLine.hidden = true;
+    return;
+  }
+  const cs = getComputedStyle(ta);
+  const padTop = parseFloat(cs.paddingTop) || 0;
+  const padBottom = parseFloat(cs.paddingBottom) || 0;
+  const taRect = ta.getBoundingClientRect();
+  const areaRect = parts.area.getBoundingClientRect();
+  const lineRect = lineEl.getBoundingClientRect();
+  const visibleTop = taRect.top + padTop;
+  const visibleBottom = taRect.bottom - padBottom;
+  const top = Math.max(lineRect.top, visibleTop);
+  const bottom = Math.min(lineRect.bottom, visibleBottom);
+  if (bottom <= top || lineRect.width <= 0) {
+    cursorLine.hidden = true;
+    return;
+  }
+  cursorLine.hidden = false;
+  cursorLine.style.left = `${lineRect.left - areaRect.left}px`;
+  cursorLine.style.top = `${top - areaRect.top}px`;
+  cursorLine.style.width = `${lineRect.width}px`;
+  cursorLine.style.height = `${bottom - top}px`;
 }
 
 /** 逐逻辑行构建编辑区镜像（空白标记）与行号文本，保证换行行号对齐 */
@@ -2791,11 +2880,12 @@ function layoutMarkdownEditorOverlay(ta: HTMLTextAreaElement, rebuild = false): 
   const { mirror, mirrorContent, gutter, gutterContent } = parts;
   if (ta.getClientRects().length === 0 || ta.clientWidth <= 0) return;
 
-  const active = markdownShowWhitespace || markdownShowLineNumbers;
+  const active = markdownShowWhitespace || markdownShowLineNumbers || markdownShowCursorLine;
   if (!active) {
     mirrorContent.replaceChildren();
     gutterContent.replaceChildren();
     mirrorContent.dataset.ready = "";
+    if (parts.cursorLine) parts.cursorLine.hidden = true;
     return;
   }
   if (rebuild || mirrorContent.dataset.ready !== "1") {
@@ -2835,6 +2925,7 @@ function layoutMarkdownEditorOverlay(ta: HTMLTextAreaElement, rebuild = false): 
 
   mirrorContent.style.transform = `translate(${-ta.scrollLeft}px, ${-ta.scrollTop}px)`;
   gutterContent.style.transform = `translateY(${-ta.scrollTop}px)`;
+  updateCursorLineOverlay(ta);
 }
 
 function refreshAllMarkdownEditorOverlays(rebuild = true): void {
@@ -2849,14 +2940,25 @@ const editorOverlayObserver = new ResizeObserver((entries) => {
 });
 for (const ta of MARKDOWN_EDITORS) {
   ta.addEventListener("input", () => layoutMarkdownEditorOverlay(ta, true));
+  ta.addEventListener("keyup", () => updateCursorLineOverlay(ta));
+  ta.addEventListener("click", () => updateCursorLineOverlay(ta));
+  ta.addEventListener("select", () => updateCursorLineOverlay(ta));
+  ta.addEventListener("focus", () => updateCursorLineOverlay(ta));
   ta.addEventListener("scroll", () => {
     const parts = editorOverlayParts(ta);
     if (!parts) return;
     parts.mirrorContent.style.transform = `translate(${-ta.scrollLeft}px, ${-ta.scrollTop}px)`;
     parts.gutterContent.style.transform = `translateY(${-ta.scrollTop}px)`;
+    updateCursorLineOverlay(ta);
   });
   editorOverlayObserver.observe(ta);
 }
+document.addEventListener("selectionchange", () => {
+  const active = document.activeElement;
+  if (active instanceof HTMLTextAreaElement && MARKDOWN_EDITORS.includes(active)) {
+    updateCursorLineOverlay(active);
+  }
+});
 
 /**
  * 左右排列的 Markdown（独立笔记标签 / 上下分屏时宽面板）默认预览在左、编辑在右；
@@ -3045,6 +3147,43 @@ for (const btn of document.querySelectorAll<HTMLButtonElement>(".note-line-numbe
     markdownShowLineNumbers = !markdownShowLineNumbers;
     localStorage.setItem(NOTE_LINE_NUMBERS_KEY, markdownShowLineNumbers ? "1" : "0");
     applyMarkdownLineNumbers();
+  });
+}
+
+function applyMarkdownLineHeight(value: number): void {
+  const clamped = Math.min(2.5, Math.max(1, Number.isFinite(value) ? value : 1.7));
+  markdownLineHeight = Math.round(clamped * 10) / 10;
+  document.documentElement.style.setProperty("--note-line-height", String(markdownLineHeight));
+  for (const input of document.querySelectorAll<HTMLInputElement>(".note-line-height-range")) {
+    input.value = String(markdownLineHeight);
+  }
+  for (const el of document.querySelectorAll<HTMLElement>(".note-line-height-value")) {
+    el.textContent = `${markdownLineHeight.toFixed(1)}x`;
+  }
+  localStorage.setItem(NOTE_LINE_HEIGHT_KEY, String(markdownLineHeight));
+  refreshAllMarkdownEditorOverlays(true);
+}
+applyMarkdownLineHeight(markdownLineHeight);
+for (const input of document.querySelectorAll<HTMLInputElement>(".note-line-height-range")) {
+  input.addEventListener("input", () => applyMarkdownLineHeight(Number(input.value)));
+}
+
+function applyMarkdownCursorLine(): void {
+  for (const btn of document.querySelectorAll<HTMLButtonElement>(".note-cursor-line-btn")) {
+    btn.classList.toggle("active", markdownShowCursorLine);
+    btn.setAttribute("aria-pressed", markdownShowCursorLine ? "true" : "false");
+    btn.title = markdownShowCursorLine
+      ? t("notes.cursorLineHideTitle")
+      : t("notes.cursorLineShowTitle");
+  }
+  refreshAllMarkdownEditorOverlays(true);
+}
+applyMarkdownCursorLine();
+for (const btn of document.querySelectorAll<HTMLButtonElement>(".note-cursor-line-btn")) {
+  btn.addEventListener("click", () => {
+    markdownShowCursorLine = !markdownShowCursorLine;
+    localStorage.setItem(NOTE_CURSOR_LINE_KEY, markdownShowCursorLine ? "1" : "0");
+    applyMarkdownCursorLine();
   });
 }
 
@@ -3885,6 +4024,7 @@ function applyLanguage(): void {
   applyNotePreviewVisibility();
   applyMarkdownWhitespace();
   applyMarkdownLineNumbers();
+  applyMarkdownCursorLine();
   applyEpubToolbarVisibility();
   applyMarkdownToolbarVisibility();
   applyToolbarVisibilityLabels();

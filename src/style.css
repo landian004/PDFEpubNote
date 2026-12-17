@@ -4,6 +4,7 @@
   --toolbar-h: 48px;
   --note-font-size: 13px;
   --note-editor-font: var(--mono);
+  --note-line-height: 1.7;
   --ann-font-size: 13px;
   --bg: #eef1f5;
   --panel-bg: #ffffff;
@@ -505,8 +506,10 @@ body.resizing-y {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  height: 40px;
-  padding: 0 16px;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-height: 40px;
+  padding: 4px 16px;
   border-bottom: 1px solid var(--border);
   background: #fbfcfd;
   flex-shrink: 0;
@@ -539,7 +542,8 @@ body.resizing-y {
 .note-swap-btn,
 .note-preview-btn,
 .note-whitespace-btn,
-.note-line-numbers-btn {
+.note-line-numbers-btn,
+.note-cursor-line-btn {
   flex-shrink: 0;
 }
 
@@ -556,7 +560,9 @@ body.resizing-y {
 .note-whitespace-btn.active,
 .note-whitespace-btn.active:hover,
 .note-line-numbers-btn.active,
-.note-line-numbers-btn.active:hover {
+.note-line-numbers-btn.active:hover,
+.note-cursor-line-btn.active,
+.note-cursor-line-btn.active:hover {
   background: var(--accent-soft);
   border-color: #93c5fd;
   color: #1d4ed8;
@@ -604,7 +610,7 @@ body.resizing .note-tab-splitter {
   background: #fafbfc;
   font-family: var(--note-editor-font);
   font-size: var(--note-font-size);
-  line-height: 1.75;
+  line-height: var(--note-line-height);
   color: var(--text);
   resize: none;
   outline: none;
@@ -1809,6 +1815,29 @@ body.resizing .workspace.panel-bottom .notes-split::after {
   margin-left: 0;
 }
 
+.md-line-height-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: #94a3b8;
+  white-space: nowrap;
+}
+
+.md-line-height-wrap input[type="range"] {
+  width: 68px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.note-line-height-value {
+  min-width: 28px;
+  font-variant-numeric: tabular-nums;
+  color: #64748b;
+}
+
 .notes-live {
   flex: 1;
   min-height: 0;
@@ -1865,7 +1894,7 @@ body.resizing-y .notes-split::after {
   background: #fafbfc;
   font-family: var(--note-editor-font);
   font-size: var(--note-font-size);
-  line-height: 1.7;
+  line-height: var(--note-line-height);
   color: var(--text);
   resize: none;
   outline: none;
@@ -1936,6 +1965,19 @@ body.resizing-y .notes-split::after {
   tab-size: 4;
 }
 
+.md-cursor-line {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  pointer-events: none;
+  z-index: 4;
+}
+
+.md-cursor-line[hidden] {
+  display: none;
+}
+
 .md-editor-mirror {
   position: absolute;
   overflow: hidden;
@@ -1961,7 +2003,7 @@ body.resizing-y .notes-split::after {
 .md-editor-mirror-content {
   font-family: var(--note-editor-font);
   font-size: var(--note-font-size);
-  line-height: 1.7;
+  line-height: var(--note-line-height);
   color: var(--text);
   white-space: pre-wrap;
   overflow-wrap: break-word;
@@ -1970,20 +2012,12 @@ body.resizing-y .notes-split::after {
   pointer-events: none;
 }
 
-.note-workspace-body .md-editor-mirror-content {
-  line-height: 1.75;
-}
-
 .md-editor-mirror-content .ed-line {
-  min-height: 1.7em;
+  min-height: calc(var(--note-line-height) * 1em);
   white-space: pre-wrap;
   overflow-wrap: break-word;
   word-break: normal;
   tab-size: 4;
-}
-
-.note-workspace-body .md-editor-mirror-content .ed-line {
-  min-height: 1.75em;
 }
 
 .ed-ws-space,
@@ -2039,25 +2073,20 @@ body.resizing-y .notes-split::after {
 .md-editor-gutter-content {
   font-family: var(--mono);
   font-size: var(--note-font-size);
-  line-height: 1.7;
+  line-height: var(--note-line-height);
   text-align: right;
   padding-right: 6px;
   will-change: transform;
 }
 
 .note-workspace-body .md-editor-gutter-content {
-  line-height: 1.75;
   padding-right: 10px;
 }
 
 .ed-gutter-line {
-  height: 1.7em;
-  line-height: 1.7;
+  height: calc(var(--note-line-height) * 1em);
+  line-height: var(--note-line-height);
   color: #94a3b8;
-}
-
-.note-workspace-body .ed-gutter-line {
-  line-height: 1.75;
 }
 
 .md-editor-shell.line-numbers-on .notes-editor {
