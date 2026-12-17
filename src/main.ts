@@ -323,6 +323,8 @@ document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
             <div class="md-editor-area">
               <textarea id="notes-editor" class="notes-editor" data-i18n-placeholder="notes.pdfPlaceholder" placeholder="在这里用 Markdown / 纯文本记录笔记…&#10;&#10;下方会实时渲染格式，笔记自动保存到 PDF 旁边的 .notes.md 文件。"></textarea>
               <div class="md-cursor-line" aria-hidden="true" hidden></div>
+              <div class="md-caret" aria-hidden="true" hidden></div>
+              <div class="md-line-start-caret" aria-hidden="true" hidden></div>
               <div class="md-editor-mirror" aria-hidden="true"><div class="md-editor-mirror-content"></div></div>
               <div class="md-editor-gutter" aria-hidden="true"><div class="md-editor-gutter-content"></div></div>
             </div>
@@ -358,6 +360,8 @@ document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
         <div class="md-editor-area">
           <textarea id="note-tab-editor" class="note-tab-editor" data-i18n-placeholder="noteTab.placeholder" placeholder="在这里用 Markdown 记录笔记，右侧会实时渲染格式…"></textarea>
           <div class="md-cursor-line" aria-hidden="true" hidden></div>
+          <div class="md-caret" aria-hidden="true" hidden></div>
+          <div class="md-line-start-caret" aria-hidden="true" hidden></div>
           <div class="md-editor-mirror" aria-hidden="true"><div class="md-editor-mirror-content"></div></div>
           <div class="md-editor-gutter" aria-hidden="true"><div class="md-editor-gutter-content"></div></div>
         </div>
@@ -440,6 +444,8 @@ document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
               <div class="md-editor-area">
                 <textarea id="epub-notes-editor" class="notes-editor" data-i18n-placeholder="notes.epubPlaceholder" placeholder="在这里用 Markdown 记录 EPUB 笔记…&#10;&#10;下方会实时渲染格式，笔记自动保存到 EPUB 旁边的 .notes.md 文件。"></textarea>
                 <div class="md-cursor-line" aria-hidden="true" hidden></div>
+                <div class="md-caret" aria-hidden="true" hidden></div>
+                <div class="md-line-start-caret" aria-hidden="true" hidden></div>
                 <div class="md-editor-mirror" aria-hidden="true"><div class="md-editor-mirror-content"></div></div>
                 <div class="md-editor-gutter" aria-hidden="true"><div class="md-editor-gutter-content"></div></div>
               </div>
@@ -461,6 +467,11 @@ document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
         <button id="btn-prev-page" class="status-btn" data-i18n-title="status.prevPageTitle" title="上一页">‹</button>
         <span class="status-page"><span data-i18n="status.pagePrefix">第</span> <input id="status-page-input" type="number" min="1" value="1" data-i18n-title="status.pageInputTitle" title="输入页码并回车跳转" /> / <span id="status-page-total">0</span> <span data-i18n="status.pageSuffix">页</span></span>
         <button id="btn-next-page" class="status-btn" data-i18n-title="status.nextPageTitle" title="下一页">›</button>
+      </div>
+      <div class="status-group status-md-info" id="status-md-info" hidden>
+        <span class="status-md-line" id="status-md-line">第 1 行</span>
+        <span class="status-md-sep">·</span>
+        <span class="status-md-encoding" id="status-md-encoding" data-i18n-title="status.mdEncodingTitle" title="当前 Markdown 文件字符编码">UTF-8</span>
       </div>
     </div>
     <div class="status-right">
@@ -547,6 +558,14 @@ function $<T extends HTMLElement>(id: string): T {
 }
 
 applyI18nToDom();
+
+function applyLanguageClass(): void {
+  const zh = getLang() === "zh";
+  document.documentElement.classList.toggle("lang-zh", zh);
+  document.documentElement.classList.toggle("lang-en", !zh);
+  document.documentElement.lang = zh ? "zh-CN" : "en";
+}
+applyLanguageClass();
 
 /* ---------------- 全局状态 ---------------- */
 
@@ -1352,6 +1371,40 @@ function updateMarkdownToolbarToggleVisibility(): void {
   applyMarkdownToolbarVisibility();
 }
 
+function activeMarkdownEditor(): HTMLTextAreaElement | null {
+  const tab = activeTab();
+  if (!tab) return null;
+  if (tab.kind === "note") return noteTabEditor;
+  if (
+    tab.kind === "pdf" &&
+    !$("tab-notes").hidden &&
+    !workspace.classList.contains("panel-hidden")
+  ) {
+    return annEditor;
+  }
+  if (
+    tab.kind === "epub" &&
+    !$("epub-tab-notes").hidden &&
+    !epubMain.classList.contains("panel-hidden")
+  ) {
+    return epubNotesEditor;
+  }
+  return null;
+}
+
+function updateMarkdownStatusLine(ta?: HTMLTextAreaElement | null): void {
+  const info = $("status-md-info");
+  const editor = ta ?? activeMarkdownEditor();
+  if (!editor || editor.getClientRects().length === 0) {
+    info.hidden = true;
+    return;
+  }
+  info.hidden = false;
+  const line = caretLineIndex(editor) + 1;
+  $("status-md-line").textContent = t("status.mdLine", { line });
+  $("status-md-encoding").textContent = "UTF-8";
+}
+
 function updateStatusBar(): void {
   const tab = activeTab();
   const isPdf = tab?.kind === "pdf";
@@ -1359,6 +1412,9 @@ function updateStatusBar(): void {
   $("status-page-nav").hidden = !isPdf;
   $("btn-toc").hidden = !(isPdf || isEpub);
   $("btn-toggle-epub-toolbar").hidden = !isEpub;
+  const mdEditor = activeMarkdownEditor();
+  if (mdEditor) updateMarkdownStatusLine(mdEditor);
+  else $("status-md-info").hidden = true;
   updateMarkdownToolbarToggleVisibility();
   if (isPdf) {
     const page = viewer.getCurrentPage();
@@ -1640,6 +1696,7 @@ function setEpubPanelTab(tab: "annotations" | "notes"): void {
   $("epub-tab-notes").hidden = tab !== "notes";
   refreshAllMarkdownEditorOverlays(true);
   updateMarkdownToolbarToggleVisibility();
+  updateStatusBar();
 }
 
 function highlightEpubSelectedListItem(): void {
@@ -2663,6 +2720,7 @@ function setActiveTab(tab: "annotations" | "notes"): void {
   $("tab-notes").hidden = tab !== "notes";
   refreshAllMarkdownEditorOverlays(true);
   updateMarkdownToolbarToggleVisibility();
+  updateStatusBar();
 }
 
 for (const btn of document.querySelectorAll<HTMLButtonElement>(".panel-tab")) {
@@ -2821,6 +2879,8 @@ interface EditorOverlayParts {
   gutter: HTMLElement;
   gutterContent: HTMLElement;
   cursorLine: HTMLElement | null;
+  caret: HTMLElement | null;
+  lineStartCaret: HTMLElement | null;
 }
 
 const MARKDOWN_EDITORS: HTMLTextAreaElement[] = [annEditor, noteTabEditor, epubNotesEditor];
@@ -2838,7 +2898,9 @@ function editorOverlayParts(ta: HTMLTextAreaElement): EditorOverlayParts | null 
   const gutterContent = shell.querySelector<HTMLElement>(".md-editor-gutter-content");
   if (!mirror || !mirrorContent || !gutter || !gutterContent) return null;
   const cursorLine = shell.querySelector<HTMLElement>(".md-cursor-line");
-  return { shell, area, mirror, mirrorContent, gutter, gutterContent, cursorLine };
+  const caret = shell.querySelector<HTMLElement>(".md-caret");
+  const lineStartCaret = shell.querySelector<HTMLElement>(".md-line-start-caret");
+  return { shell, area, mirror, mirrorContent, gutter, gutterContent, cursorLine, caret, lineStartCaret };
 }
 
 function caretLineIndex(ta: HTMLTextAreaElement): number {
@@ -2891,6 +2953,127 @@ function updateCursorLineOverlay(ta: HTMLTextAreaElement): void {
   cursorLine.style.top = `${top - areaRect.top}px`;
   cursorLine.style.width = `${lineRect.width}px`;
   cursorLine.style.height = `${bottom - top}px`;
+}
+
+function caretOffsetInfo(ta: HTMLTextAreaElement): { lineIndex: number; offsetInLine: number } {
+  const value = ta.value;
+  const rawPos =
+    ta.selectionDirection === "backward" ? ta.selectionStart : ta.selectionEnd;
+  const pos = Math.min(Math.max(rawPos ?? 0, 0), value.length);
+  let lineIndex = 0;
+  let lineStart = 0;
+  for (let i = 0; i < pos; i++) {
+    if (value.charCodeAt(i) === 10) {
+      lineIndex++;
+      lineStart = i + 1;
+    }
+  }
+  return { lineIndex, offsetInLine: pos - lineStart };
+}
+
+/** 在镜像行内插入零宽探针，测量指定字符偏移处的光标坐标 */
+function measureCaretProbe(
+  lineEl: HTMLElement,
+  offset: number,
+  lineHeight: number,
+): DOMRect | null {
+  const walker = document.createTreeWalker(lineEl, NodeFilter.SHOW_TEXT);
+  const textNodes: Text[] = [];
+  let node: Node | null;
+  while ((node = walker.nextNode())) {
+    const parent = (node as Text).parentElement;
+    if (parent?.classList.contains("ed-ws-newline")) continue;
+    textNodes.push(node as Text);
+  }
+  const probe = document.createElement("span");
+  probe.className = "md-caret-probe";
+  probe.style.cssText = `display:inline-block;width:0;height:${lineHeight}px;vertical-align:top;pointer-events:none;`;
+  let remaining = Math.max(0, offset);
+  let inserted = false;
+  for (const tn of textNodes) {
+    const len = tn.data.length;
+    if (remaining <= len) {
+      const range = document.createRange();
+      range.setStart(tn, remaining);
+      range.collapse(true);
+      range.insertNode(probe);
+      inserted = true;
+      break;
+    }
+    remaining -= len;
+  }
+  if (!inserted) {
+    if (offset <= 0) lineEl.insertBefore(probe, lineEl.firstChild);
+    else lineEl.appendChild(probe);
+  }
+  const rect = probe.getBoundingClientRect();
+  probe.remove();
+  lineEl.normalize();
+  return rect.width === 0 && rect.height === 0 ? null : rect;
+}
+
+/** 绘制加粗的闪烁光标；开启当前行边框时同时在行首显示闪烁光标 */
+function updateCaretOverlay(ta: HTMLTextAreaElement): void {
+  const parts = editorOverlayParts(ta);
+  if (!parts) return;
+  const { caret, lineStartCaret, area, mirrorContent } = parts;
+  if (!caret || !lineStartCaret) return;
+  const focused = document.activeElement === ta;
+  const visible =
+    ta.getClientRects().length > 0 && ta.clientWidth > 0 && ta.clientHeight > 0;
+  if (!focused || !visible || mirrorContent.dataset.ready !== "1") {
+    caret.hidden = true;
+    lineStartCaret.hidden = true;
+    return;
+  }
+  const { lineIndex, offsetInLine } = caretOffsetInfo(ta);
+  const lineEl = mirrorContent.children[lineIndex] as HTMLElement | undefined;
+  if (!lineEl) {
+    caret.hidden = true;
+    lineStartCaret.hidden = true;
+    return;
+  }
+  const cs = getComputedStyle(ta);
+  const padTop = parseFloat(cs.paddingTop) || 0;
+  const padBottom = parseFloat(cs.paddingBottom) || 0;
+  const lineHeightPx =
+    parseFloat(cs.lineHeight) || (parseFloat(cs.fontSize) || 13) * markdownLineHeight;
+  const taRect = ta.getBoundingClientRect();
+  const areaRect = area.getBoundingClientRect();
+  const visibleTop = taRect.top + padTop;
+  const visibleBottom = taRect.bottom - padBottom;
+
+  const probeRect = measureCaretProbe(lineEl, offsetInLine, lineHeightPx);
+  if (!probeRect) {
+    caret.hidden = true;
+  } else {
+    const top = Math.max(probeRect.top, visibleTop);
+    const bottom = Math.min(probeRect.top + lineHeightPx, visibleBottom);
+    if (bottom <= top) {
+      caret.hidden = true;
+    } else {
+      caret.hidden = false;
+      caret.style.left = `${probeRect.left - areaRect.left}px`;
+      caret.style.top = `${top - areaRect.top}px`;
+      caret.style.height = `${bottom - top}px`;
+    }
+  }
+
+  if (!markdownShowCursorLine) {
+    lineStartCaret.hidden = true;
+    return;
+  }
+  const lineRect = lineEl.getBoundingClientRect();
+  const startTop = Math.max(lineRect.top, visibleTop);
+  const startBottom = Math.min(lineRect.top + lineHeightPx, visibleBottom);
+  if (startBottom <= startTop) {
+    lineStartCaret.hidden = true;
+    return;
+  }
+  lineStartCaret.hidden = false;
+  lineStartCaret.style.left = `${lineRect.left - areaRect.left + 1}px`;
+  lineStartCaret.style.top = `${startTop - areaRect.top}px`;
+  lineStartCaret.style.height = `${startBottom - startTop}px`;
 }
 
 /** 逐逻辑行构建编辑区镜像（空白标记）与行号文本，保证换行行号对齐 */
@@ -2961,12 +3144,18 @@ function layoutMarkdownEditorOverlay(ta: HTMLTextAreaElement, rebuild = false): 
   const { mirror, mirrorContent, gutter, gutterContent } = parts;
   if (ta.getClientRects().length === 0 || ta.clientWidth <= 0) return;
 
-  const active = markdownShowWhitespace || markdownShowLineNumbers || markdownShowCursorLine;
+  const active =
+    markdownShowWhitespace ||
+    markdownShowLineNumbers ||
+    markdownShowCursorLine ||
+    document.activeElement === ta;
   if (!active) {
     mirrorContent.replaceChildren();
     gutterContent.replaceChildren();
     mirrorContent.dataset.ready = "";
     if (parts.cursorLine) parts.cursorLine.hidden = true;
+    if (parts.caret) parts.caret.hidden = true;
+    if (parts.lineStartCaret) parts.lineStartCaret.hidden = true;
     return;
   }
   if (rebuild || mirrorContent.dataset.ready !== "1") {
@@ -3007,6 +3196,7 @@ function layoutMarkdownEditorOverlay(ta: HTMLTextAreaElement, rebuild = false): 
   mirrorContent.style.transform = `translate(${-ta.scrollLeft}px, ${-ta.scrollTop}px)`;
   gutterContent.style.transform = `translateY(${-ta.scrollTop}px)`;
   updateCursorLineOverlay(ta);
+  updateCaretOverlay(ta);
 }
 
 function refreshAllMarkdownEditorOverlays(rebuild = true): void {
@@ -3020,17 +3210,42 @@ const editorOverlayObserver = new ResizeObserver((entries) => {
   }
 });
 for (const ta of MARKDOWN_EDITORS) {
-  ta.addEventListener("input", () => layoutMarkdownEditorOverlay(ta, true));
-  ta.addEventListener("keyup", () => updateCursorLineOverlay(ta));
-  ta.addEventListener("click", () => updateCursorLineOverlay(ta));
-  ta.addEventListener("select", () => updateCursorLineOverlay(ta));
-  ta.addEventListener("focus", () => updateCursorLineOverlay(ta));
+  ta.addEventListener("input", () => {
+    layoutMarkdownEditorOverlay(ta, true);
+    updateMarkdownStatusLine(ta);
+  });
+  ta.addEventListener("keyup", () => {
+    updateCursorLineOverlay(ta);
+    updateCaretOverlay(ta);
+    updateMarkdownStatusLine(ta);
+  });
+  ta.addEventListener("click", () => {
+    updateCursorLineOverlay(ta);
+    updateCaretOverlay(ta);
+    updateMarkdownStatusLine(ta);
+  });
+  ta.addEventListener("select", () => {
+    updateCursorLineOverlay(ta);
+    updateCaretOverlay(ta);
+    updateMarkdownStatusLine(ta);
+  });
+  ta.addEventListener("focus", () => {
+    layoutMarkdownEditorOverlay(ta, false);
+    updateMarkdownStatusLine(ta);
+  });
+  ta.addEventListener("blur", () => {
+    layoutMarkdownEditorOverlay(ta, false);
+    const parts = editorOverlayParts(ta);
+    if (parts?.caret) parts.caret.hidden = true;
+    if (parts?.lineStartCaret) parts.lineStartCaret.hidden = true;
+  });
   ta.addEventListener("scroll", () => {
     const parts = editorOverlayParts(ta);
     if (!parts) return;
     parts.mirrorContent.style.transform = `translate(${-ta.scrollLeft}px, ${-ta.scrollTop}px)`;
     parts.gutterContent.style.transform = `translateY(${-ta.scrollTop}px)`;
     updateCursorLineOverlay(ta);
+    updateCaretOverlay(ta);
   });
   editorOverlayObserver.observe(ta);
 }
@@ -3038,6 +3253,8 @@ document.addEventListener("selectionchange", () => {
   const active = document.activeElement;
   if (active instanceof HTMLTextAreaElement && MARKDOWN_EDITORS.includes(active)) {
     updateCursorLineOverlay(active);
+    updateCaretOverlay(active);
+    updateMarkdownStatusLine(active);
   }
 });
 
@@ -4134,6 +4351,7 @@ function applyLanguage(): void {
   closeTocPopover();
   closeLangMenu();
   applyI18nToDom();
+  applyLanguageClass();
   applyLanguageButton();
   applyPanelLayout();
   applyNoteOrder();
