@@ -516,6 +516,17 @@ document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
     </div>
   </div>
 
+  <div id="confirm-overlay" class="confirm-overlay" hidden>
+    <div class="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+      <div class="confirm-title" id="confirm-title">确认删除批注</div>
+      <p class="confirm-message" id="confirm-message">确定要删除这条批注吗？此操作不可撤销。</p>
+      <div class="confirm-actions">
+        <button id="confirm-cancel" class="btn" data-i18n="common.cancel">取消</button>
+        <button id="confirm-delete" class="btn danger" data-i18n="confirm.delete">删除</button>
+      </div>
+    </div>
+  </div>
+
   <div id="search-panel" class="search-panel" hidden>
     <div class="search-header">
       <input id="search-input" class="search-input" type="text" data-i18n-placeholder="search.inputPlaceholder" placeholder="搜索文字、批注与笔记…" autocomplete="off" spellcheck="false" />
@@ -806,6 +817,41 @@ function deleteAnnotation(id: string): void {
   renderAnnotationList();
 }
 
+/** 右键菜单“转到批注”：切换右侧批注页并滚动到对应批注 */
+function revealPdfAnnotation(id: string): void {
+  if (!doc.annotations.some((a) => a.id === id)) return;
+  workspace.classList.remove("panel-hidden");
+  setActiveTab("annotations");
+  selectAnnotation(id);
+  const item = $("ann-list").querySelector<HTMLElement>(
+    `.ann-item[data-id="${CSS.escape(id)}"]`,
+  );
+  item?.scrollIntoView({ block: "center", behavior: "smooth" });
+}
+
+function revealEpubAnnotation(id: string): void {
+  if (!doc.annotations.some((a) => a.id === id)) return;
+  epubMain.classList.remove("panel-hidden");
+  setEpubPanelTab("annotations");
+  selectEpubAnnotation(id);
+  const item = $("epub-ann-list").querySelector<HTMLElement>(
+    `.ann-item[data-id="${CSS.escape(id)}"]`,
+  );
+  item?.scrollIntoView({ block: "center", behavior: "smooth" });
+}
+
+async function confirmAndDeleteAnnotation(id: string, kind: "pdf" | "epub"): Promise<void> {
+  if (!doc.annotations.some((a) => a.id === id)) return;
+  const ok = await openConfirmDialog(
+    t("confirm.deleteTitle"),
+    t("confirm.deleteAnnotation"),
+    t("confirm.delete"),
+  );
+  if (!ok) return;
+  if (kind === "pdf") deleteAnnotation(id);
+  else deleteEpubAnnotation(id);
+}
+
 function selectAnnotation(id: string | null): void {
   selectedId = id;
   if (id) {
@@ -935,7 +981,8 @@ function renderAnnotationList(): void {
       e.preventDefault();
       e.stopPropagation();
       showContextMenu(e.clientX, e.clientY, [
-        { label: t("menu.deleteAnnotation"), action: () => deleteAnnotation(ann.id) },
+        { label: t("menu.jumpToAnnotation"), action: () => revealPdfAnnotation(ann.id) },
+        { label: t("menu.deleteAnnotation"), action: () => void confirmAndDeleteAnnotation(ann.id, "pdf") },
       ]);
     });
     head.append(swatch, meta);
@@ -1642,7 +1689,8 @@ function renderEpubAnnotationList(): void {
       e.preventDefault();
       e.stopPropagation();
       showContextMenu(e.clientX, e.clientY, [
-        { label: t("menu.deleteAnnotation"), action: () => deleteEpubAnnotation(ann.id) },
+        { label: t("menu.jumpToAnnotation"), action: () => revealEpubAnnotation(ann.id) },
+        { label: t("menu.deleteAnnotation"), action: () => void confirmAndDeleteAnnotation(ann.id, "epub") },
       ]);
     });
     head.append(swatch, meta);
@@ -2287,7 +2335,8 @@ $("epub-content").addEventListener("contextmenu", (e) => {
   if (mark?.dataset.annId) {
     const annId = mark.dataset.annId;
     showContextMenu(e.clientX, e.clientY, [
-      { label: t("menu.deleteAnnotation"), action: () => deleteEpubAnnotation(annId) },
+      { label: t("menu.jumpToAnnotation"), action: () => revealEpubAnnotation(annId) },
+      { label: t("menu.deleteAnnotation"), action: () => void confirmAndDeleteAnnotation(annId, "epub") },
     ]);
     return;
   }
@@ -2469,7 +2518,8 @@ pdfScroll.addEventListener("contextmenu", (e) => {
   const hitAnn = findAnnotationAt(e.clientX, e.clientY, pageEl);
   if (hitAnn) {
     showContextMenu(e.clientX, e.clientY, [
-      { label: t("menu.deleteAnnotation"), action: () => deleteAnnotation(hitAnn.id) },
+      { label: t("menu.jumpToAnnotation"), action: () => revealPdfAnnotation(hitAnn.id) },
+      { label: t("menu.deleteAnnotation"), action: () => void confirmAndDeleteAnnotation(hitAnn.id, "pdf") },
     ]);
     return;
   }
@@ -3357,6 +3407,41 @@ $("btn-toggle-md-toolbar").addEventListener("click", () => {
 
 /* ---------------- 关于 ---------------- */
 
+/* ---------------- 确认弹窗 ---------------- */
+
+let confirmResolver: ((ok: boolean) => void) | null = null;
+
+function openConfirmDialog(title: string, message: string, confirmText: string): Promise<boolean> {
+  if (confirmResolver) {
+    const prev = confirmResolver;
+    confirmResolver = null;
+    prev(false);
+  }
+  $("confirm-title").textContent = title;
+  $("confirm-message").textContent = message;
+  $("confirm-delete").textContent = confirmText;
+  $("confirm-overlay").hidden = false;
+  $("confirm-cancel").focus();
+  return new Promise((resolve) => {
+    confirmResolver = resolve;
+  });
+}
+
+function closeConfirmDialog(ok: boolean): void {
+  const overlay = $("confirm-overlay");
+  if (overlay.hidden) return;
+  overlay.hidden = true;
+  const resolver = confirmResolver;
+  confirmResolver = null;
+  resolver?.(ok);
+}
+
+$("confirm-cancel").addEventListener("click", () => closeConfirmDialog(false));
+$("confirm-delete").addEventListener("click", () => closeConfirmDialog(true));
+$("confirm-overlay").addEventListener("mousedown", (e) => {
+  if (e.target === $("confirm-overlay")) closeConfirmDialog(false);
+});
+
 function closeAbout(): void {
   $("about-overlay").hidden = true;
 }
@@ -4127,6 +4212,13 @@ applyLanguageButton();
 /* ---------------- 快捷键 ---------------- */
 
 window.addEventListener("keydown", (e) => {
+  if (!$("confirm-overlay").hidden) {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      closeConfirmDialog(false);
+    }
+    return;
+  }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "o") {
     e.preventDefault();
     void openPdf();
