@@ -1,0 +1,855 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>隐私政策 — PDFEpubNote</title>
+  <meta name="description" content="PDFEpubNote 隐私政策：软件完全离线本地运行，不收集、不上传您的文档、批注与笔记数据。" />
+  <style>
+    :root {
+      --bg: #f4f7fb;
+      --bg-rgb: 244, 247, 251;
+      --bg2: #ffffff;
+      --bg2-rgb: 255, 255, 255;
+      --surface: rgba(255, 255, 255, 0.76);
+      --surface-strong: #ffffff;
+      --ink: #0f1f33;
+      --ink-rgb: 15, 31, 51;
+      --ink-soft: #33465c;
+      --muted: #58697d;
+      --rule: #dbe4f0;
+      --accent: #2563eb;
+      --accent-rgb: 37, 99, 235;
+      --accent-2: #0d9488;
+      --accent2-rgb: 13, 148, 136;
+      --accent-3: #f59e0b;
+      --on-accent: #ffffff;
+      --shadow-sm: 0 6px 20px rgba(15, 31, 51, 0.06);
+      --radius-sm: 10px;
+      --radius-md: 16px;
+      --radius-lg: 22px;
+      --max-width: 1120px;
+      --font-sans: "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+      --font-mono: "Cascadia Code", Consolas, "Courier New", monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+      scroll-padding-top: 90px;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: var(--font-sans);
+      font-size: 16px;
+      line-height: 1.75;
+      color: var(--ink);
+      background: var(--bg);
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+    }
+
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      pointer-events: none;
+      background:
+        radial-gradient(circle at 10% 4%, rgba(var(--accent-rgb), 0.14), transparent 34%),
+        radial-gradient(circle at 90% 10%, rgba(var(--accent2-rgb), 0.12), transparent 32%),
+        radial-gradient(circle at 55% 100%, rgba(245, 158, 11, 0.08), transparent 36%);
+    }
+
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
+
+    code {
+      font-family: var(--font-mono);
+      font-size: 0.88em;
+      padding: 1px 6px;
+      border-radius: 6px;
+      background: rgba(var(--ink-rgb), 0.06);
+      color: var(--ink);
+      overflow-wrap: anywhere;
+    }
+
+    ::selection {
+      background: rgba(var(--accent-rgb), 0.2);
+    }
+
+    :focus-visible {
+      outline: 3px solid rgba(var(--accent-rgb), 0.55);
+      outline-offset: 3px;
+      border-radius: 6px;
+    }
+
+    .container {
+      width: min(var(--max-width), calc(100% - 40px));
+      margin-inline: auto;
+    }
+
+    /* ---------- Header ---------- */
+
+    .site-header {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background: rgba(var(--bg2-rgb), 0.78);
+      border-bottom: 1px solid rgba(var(--ink-rgb), 0.07);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+    }
+
+    .header-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+      min-height: 68px;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+      flex-shrink: 0;
+    }
+
+    .brand-mark {
+      width: 40px;
+      height: 40px;
+      display: grid;
+      place-items: center;
+      border-radius: 12px;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      color: var(--on-accent);
+      font-size: 13px;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      box-shadow: 0 8px 20px rgba(var(--accent-rgb), 0.28);
+    }
+
+    .brand-text {
+      display: flex;
+      flex-direction: column;
+      line-height: 1.25;
+    }
+
+    .brand-text strong {
+      font-size: 16px;
+      letter-spacing: -0.01em;
+    }
+
+    .brand-text small {
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .main-nav {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .main-nav a {
+      padding: 8px 13px;
+      border-radius: 9px;
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--ink-soft);
+      transition: background 0.16s ease, color 0.16s ease;
+    }
+
+    .main-nav a:hover,
+    .main-nav a[aria-current="page"] {
+      background: rgba(var(--accent-rgb), 0.08);
+      color: var(--accent);
+    }
+
+    .icon-link {
+      width: 36px;
+      height: 36px;
+      display: grid;
+      place-items: center;
+      border-radius: 10px;
+      border: 1px solid var(--rule);
+      background: var(--surface-strong);
+      color: var(--ink-soft);
+      transition: border-color 0.16s ease, color 0.16s ease, transform 0.16s ease;
+    }
+
+    .icon-link:hover {
+      border-color: rgba(var(--accent-rgb), 0.35);
+      color: var(--accent);
+      transform: translateY(-2px);
+    }
+
+    /* ---------- Hero ---------- */
+
+    .policy-hero {
+      padding: 58px 0 26px;
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 13px;
+      border: 1px solid rgba(var(--accent-rgb), 0.2);
+      border-radius: 999px;
+      background: rgba(var(--bg2-rgb), 0.7);
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--accent);
+    }
+
+    .policy-hero h1 {
+      margin: 18px 0 12px;
+      font-size: clamp(30px, 4.4vw, 44px);
+      line-height: 1.18;
+      letter-spacing: -0.02em;
+    }
+
+    .policy-hero .lede {
+      max-width: 720px;
+      margin: 0;
+      font-size: 17px;
+      color: var(--ink-soft);
+    }
+
+    .policy-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 18px;
+      margin-top: 22px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    .policy-meta strong {
+      color: var(--ink-soft);
+      font-weight: 600;
+    }
+
+    /* ---------- Layout ---------- */
+
+    .policy-layout {
+      display: grid;
+      grid-template-columns: 220px minmax(0, 1fr);
+      gap: 34px;
+      align-items: start;
+      padding: 26px 0 72px;
+    }
+
+    .toc {
+      position: sticky;
+      top: 92px;
+      padding: 18px;
+      border: 1px solid rgba(var(--ink-rgb), 0.08);
+      border-radius: var(--radius-md);
+      background: var(--surface);
+      box-shadow: var(--shadow-sm);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+    }
+
+    .toc h2 {
+      margin: 0 0 10px;
+      font-size: 12px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    .toc ol {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      counter-reset: toc;
+    }
+
+    .toc li {
+      counter-increment: toc;
+    }
+
+    .toc a {
+      display: flex;
+      gap: 8px;
+      padding: 6px 8px;
+      border-radius: 8px;
+      font-size: 13px;
+      line-height: 1.45;
+      color: var(--ink-soft);
+      transition: background 0.16s ease, color 0.16s ease;
+    }
+
+    .toc a::before {
+      content: counter(toc, decimal-leading-zero);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--muted);
+      padding-top: 1px;
+    }
+
+    .toc a:hover {
+      background: rgba(var(--accent-rgb), 0.08);
+      color: var(--accent);
+    }
+
+    .policy-card {
+      padding: 36px 40px 42px;
+      border: 1px solid rgba(var(--ink-rgb), 0.08);
+      border-radius: var(--radius-lg);
+      background: var(--surface-strong);
+      box-shadow: var(--shadow-sm);
+    }
+
+    .policy-card section + section {
+      margin-top: 38px;
+      padding-top: 34px;
+      border-top: 1px solid rgba(var(--ink-rgb), 0.07);
+    }
+
+    .policy-card h2 {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+      margin: 0 0 14px;
+      font-size: 21px;
+      line-height: 1.35;
+      letter-spacing: -0.01em;
+    }
+
+    .policy-card h2 .num {
+      font-family: var(--font-mono);
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--accent);
+    }
+
+    .policy-card h3 {
+      margin: 22px 0 8px;
+      font-size: 15px;
+      color: var(--ink);
+    }
+
+    .policy-card p {
+      margin: 0 0 12px;
+      color: var(--ink-soft);
+      font-size: 15px;
+    }
+
+    .policy-card p:last-child {
+      margin-bottom: 0;
+    }
+
+    .policy-card ul {
+      margin: 0 0 12px;
+      padding-left: 20px;
+      color: var(--ink-soft);
+      font-size: 15px;
+    }
+
+    .policy-card li {
+      margin-bottom: 6px;
+    }
+
+    .policy-card li::marker {
+      color: var(--accent);
+    }
+
+    .policy-card strong {
+      color: var(--ink);
+      font-weight: 650;
+    }
+
+    .callout {
+      display: flex;
+      gap: 14px;
+      margin: 18px 0;
+      padding: 16px 18px;
+      border-left: 4px solid var(--accent-2);
+      border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+      background: rgba(var(--accent2-rgb), 0.07);
+      color: var(--ink-soft);
+      font-size: 14.5px;
+    }
+
+    .callout svg {
+      flex-shrink: 0;
+      margin-top: 3px;
+      color: var(--accent-2);
+    }
+
+    .callout p {
+      margin: 0;
+      font-size: 14.5px;
+    }
+
+    .table-wrap {
+      margin: 16px 0 4px;
+      overflow-x: auto;
+      border: 1px solid var(--rule);
+      border-radius: var(--radius-sm);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 14px;
+      line-height: 1.65;
+    }
+
+    th,
+    td {
+      padding: 11px 14px;
+      text-align: left;
+      vertical-align: top;
+      border-bottom: 1px solid var(--rule);
+    }
+
+    th {
+      background: rgba(var(--accent-rgb), 0.06);
+      color: var(--ink);
+      font-size: 12.5px;
+      font-weight: 650;
+      letter-spacing: 0.04em;
+      white-space: nowrap;
+    }
+
+    td {
+      color: var(--ink-soft);
+    }
+
+    tr:last-child td {
+      border-bottom: 0;
+    }
+
+    .contact-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 12px;
+      margin-top: 16px;
+    }
+
+    .contact-item {
+      padding: 14px 16px;
+      border: 1px solid var(--rule);
+      border-radius: var(--radius-sm);
+      background: var(--bg);
+    }
+
+    .contact-item span {
+      display: block;
+      font-size: 12px;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      margin-bottom: 3px;
+    }
+
+    .contact-item a {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--accent);
+      overflow-wrap: anywhere;
+    }
+
+    .contact-item a:hover {
+      text-decoration: underline;
+    }
+
+    /* ---------- Footer ---------- */
+
+    .site-footer {
+      margin-top: 24px;
+      padding: 44px 0 34px;
+      border-top: 1px solid rgba(var(--ink-rgb), 0.08);
+      background: rgba(var(--bg2-rgb), 0.5);
+    }
+
+    .footer-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.4fr) repeat(2, minmax(0, 0.8fr));
+      gap: 32px;
+    }
+
+    .footer-brand p {
+      margin: 14px 0 0;
+      max-width: 360px;
+      font-size: 13px;
+      line-height: 1.8;
+      color: var(--muted);
+    }
+
+    .footer-col h4 {
+      margin: 0 0 12px;
+      font-size: 12px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    .footer-col a,
+    .footer-col span {
+      display: block;
+      padding: 3px 0;
+      font-size: 13px;
+      color: var(--ink-soft);
+    }
+
+    .footer-col a:hover {
+      color: var(--accent);
+    }
+
+    .footer-bottom {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 10px;
+      margin-top: 32px;
+      padding-top: 18px;
+      border-top: 1px solid rgba(var(--ink-rgb), 0.07);
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    /* ---------- Responsive ---------- */
+
+    @media (max-width: 960px) {
+      .policy-layout {
+        grid-template-columns: 1fr;
+        gap: 22px;
+      }
+
+      .toc {
+        position: static;
+      }
+
+      .toc ol {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 2px 10px;
+      }
+
+      .footer-grid {
+        grid-template-columns: 1fr 1fr;
+      }
+
+      .footer-brand {
+        grid-column: 1 / -1;
+      }
+    }
+
+    @media (max-width: 760px) {
+      .container {
+        width: min(var(--max-width), calc(100% - 32px));
+      }
+
+      .main-nav {
+        display: none;
+      }
+
+      .policy-hero {
+        padding: 40px 0 18px;
+      }
+
+      .policy-card {
+        padding: 26px 20px 30px;
+        border-radius: var(--radius-md);
+      }
+
+      .policy-card h2 {
+        font-size: 19px;
+      }
+    }
+
+    @media (max-width: 520px) {
+      .brand-text small {
+        display: none;
+      }
+
+      .toc ol {
+        grid-template-columns: 1fr;
+      }
+
+      .footer-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    @media print {
+      .site-header,
+      .toc,
+      .icon-link {
+        display: none;
+      }
+
+      body::before {
+        display: none;
+      }
+
+      body {
+        background: #fff;
+      }
+
+      .policy-layout {
+        display: block;
+        padding: 0;
+      }
+
+      .policy-card {
+        border: 0;
+        box-shadow: none;
+        padding: 0;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="index.html" aria-label="PDFEpubNote 首页">
+        <span class="brand-mark">PEN</span>
+        <span class="brand-text">
+          <strong>PDFEpubNote</strong>
+          <small>本地 PDF / EPUB 阅读与笔记</small>
+        </span>
+      </a>
+
+      <nav class="main-nav" aria-label="页面导航">
+        <a href="index.html">首页</a>
+        <a href="index.html#features">功能</a>
+        <a href="index.html#download">下载</a>
+        <a href="privacy.html" aria-current="page">隐私政策</a>
+      </nav>
+
+      <a class="icon-link" href="https://github.com/landian004/PDFEpubNote" target="_blank" rel="noopener" aria-label="GitHub 仓库">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M9 19c-4 1.5-4-2-6-2.5" />
+          <path d="M15 21v-3.5c0-1 .1-1.4-.5-2 2.8-.3 4.5-1.3 4.5-5a4 4 0 0 0-1.1-2.8 3.7 3.7 0 0 0-.1-2.8s-1-.3-3.3 1.2a11 11 0 0 0-5 0C7.2 2.6 6.2 2.9 6.2 2.9a3.7 3.7 0 0 0-.1 2.8A4 4 0 0 0 5 8.5c0 3.7 1.7 4.7 4.5 5-.5.5-.6 1-.5 2V21" />
+        </svg>
+      </a>
+    </div>
+  </header>
+
+  <main>
+    <section class="policy-hero">
+      <div class="container">
+        <span class="eyebrow">Privacy Policy</span>
+        <h1>PDFEpubNote 隐私政策</h1>
+        <p class="lede">PDFEpubNote 是一款完全在本地运行的桌面阅读与笔记软件。我们不会收集、上传或向任何第三方分享您的文档、批注、笔记及使用数据。</p>
+        <div class="policy-meta">
+          <span><strong>适用软件：</strong>PDFEpubNote 1.0.1</span>
+          <span><strong>生效日期：</strong>2026 年 12 月 18 日</span>
+          <span><strong>更新日期：</strong>2026 年 12 月 18 日</span>
+        </div>
+      </div>
+    </section>
+
+    <div class="container policy-layout">
+      <aside class="toc" aria-label="目录">
+        <h2>目录</h2>
+        <ol>
+          <li><a href="#overview">概述与核心承诺</a></li>
+          <li><a href="#local-data">本地文件与数据</a></li>
+          <li><a href="#not-collected">我们不会收集的信息</a></li>
+          <li><a href="#network">网络访问与外部链接</a></li>
+          <li><a href="#third-party">第三方组件</a></li>
+          <li><a href="#delete">数据删除与管理</a></li>
+          <li><a href="#children">儿童隐私</a></li>
+          <li><a href="#changes">政策更新</a></li>
+          <li><a href="#contact">联系我们</a></li>
+        </ol>
+      </aside>
+
+      <article class="policy-card">
+        <section id="overview">
+          <h2><span class="num">01</span>概述与核心承诺</h2>
+          <p>PDFEpubNote（以下简称“本软件”）是一款支持 Windows、Linux 与 macOS 的本地 PDF / EPUB 阅读与 Markdown 笔记软件，由个人开发者维护并开源。我们深知文档与笔记属于高度私密的信息，因此本软件在设计上遵循<strong>本地优先、离线运行</strong>的原则。</p>
+          <div class="callout">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+              <path d="m9 12 2 2 4-4" />
+            </svg>
+            <p>本软件<strong>没有服务器账号体系</strong>，无需注册或登录；<strong>不会上传</strong>您的文档内容、批注、笔记、阅读记录或任何个人身份信息；<strong>不集成</strong>统计分析、广告推送或崩溃上报 SDK。</p>
+          </div>
+          <p>本政策旨在说明：在使用本软件的过程中，哪些数据会保存在您的设备本地、保存于何处、以及您可以如何管理和删除这些数据。</p>
+        </section>
+
+        <section id="local-data">
+          <h2><span class="num">02</span>本地文件与数据</h2>
+          <p>本软件仅在您的设备本地读取和写入以下文件与数据，这些数据<strong>不会离开您的设备</strong>：</p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>数据类别</th>
+                  <th>本地保存位置</th>
+                  <th>用途</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>原始文档（PDF / EPUB）</td>
+                  <td>您选择的本地路径</td>
+                  <td><strong>只读打开，不修改原文件</strong></td>
+                </tr>
+                <tr>
+                  <td>批注数据</td>
+                  <td>原文件旁的 <code>&lt;原文件名&gt;.annotations.json</code></td>
+                  <td>保存高亮、框选、手写、裁切边距等批注</td>
+                </tr>
+                <tr>
+                  <td>侧栏笔记</td>
+                  <td>原文件旁的 <code>&lt;原文件名&gt;.notes.md</code></td>
+                  <td>保存与文档关联的 Markdown 笔记</td>
+                </tr>
+                <tr>
+                  <td>新建 Markdown 笔记</td>
+                  <td>系统“文档”目录下的 <code>pdf-note/notes/</code></td>
+                  <td>保存应用内新建的独立笔记</td>
+                </tr>
+                <tr>
+                  <td>阅读进度、最近文件、会话标签</td>
+                  <td>系统 WebView 的本地存储（LocalStorage）</td>
+                  <td>恢复上次打开的文件、标签页、页码与滚动位置</td>
+                </tr>
+                <tr>
+                  <td>界面与阅读设置</td>
+                  <td>系统 WebView 的本地存储（LocalStorage）</td>
+                  <td>保存字体、字号、行距、边距、界面语言等偏好</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p>在 Windows 上，程序首次打开 PDF 时会将内嵌的 PDFium 渲染库释放到系统临时目录 <code>%TEMP%\pdf-note\pdfium.dll</code>，该文件仅用于本地渲染，不包含任何用户数据。</p>
+          <p>本软件不会将上述任何数据同步、备份或传输至我们或第三方运营的服务器。</p>
+        </section>
+
+        <section id="not-collected">
+          <h2><span class="num">03</span>我们不会收集的信息</h2>
+          <p>本软件不收集、不读取、不传输以下信息：</p>
+          <ul>
+            <li>您的姓名、邮箱、电话、住址等个人身份信息；</li>
+            <li>您打开的 PDF / EPUB 文档内容、文件名或文件路径；</li>
+            <li>您的批注、笔记、书签或阅读进度；</li>
+            <li>设备标识符、IP 地址、地理位置或网络环境信息；</li>
+            <li>软件使用行为统计、功能点击记录或崩溃日志。</li>
+          </ul>
+          <p>由于本软件不收集任何个人信息，因此不存在向第三方出售、共享、转让或公开披露您个人信息的情形，也不涉及个人信息跨境传输。</p>
+        </section>
+
+        <section id="network">
+          <h2><span class="num">04</span>网络访问与外部链接</h2>
+          <p>本软件的核心阅读、批注与笔记功能<strong>完全离线运行</strong>，不需要网络连接即可使用全部功能。</p>
+          <ul>
+            <li>当您在 EPUB 文档中点击外部链接时，本软件会调用系统默认浏览器打开该链接。此时您访问的是第三方网站，其数据处理行为适用该网站的隐私政策，与本软件无关。</li>
+            <li>本软件的官方网站、源代码仓库与安装包下载页面托管于 GitHub / Gitee 等第三方平台。当您访问这些网站时，相关平台可能依据其自身隐私政策记录访问日志，我们无法控制也不对其负责。</li>
+          </ul>
+        </section>
+
+        <section id="third-party">
+          <h2><span class="num">05</span>第三方组件</h2>
+          <p>本软件基于以下开源组件构建，所有组件均在您的设备本地运行，不会主动向外部服务器发送数据：</p>
+          <ul>
+            <li><strong>PDFium / pdf.js</strong>：本地解析与渲染 PDF 文档；</li>
+            <li><strong>Konva</strong>：本地绘制与交互批注图层；</li>
+            <li><strong>marked / DOMPurify</strong>：本地渲染并净化 Markdown 笔记内容；</li>
+            <li><strong>Tauri</strong>：桌面应用外壳与本地文件读写；</li>
+            <li><strong>Microsoft Edge WebView2（Windows）与系统 WebKitGTK（Linux / macOS）</strong>：提供界面渲染环境。其自身的更新、遥测等行为由操作系统或组件提供方控制，适用其各自的隐私条款。</li>
+          </ul>
+        </section>
+
+        <section id="delete">
+          <h2><span class="num">06</span>数据删除与管理</h2>
+          <p>您对本地数据拥有完全的控制权，可随时通过以下方式查看或删除：</p>
+          <ul>
+            <li><strong>批注与侧栏笔记</strong>：直接删除原文件旁的 <code>.annotations.json</code> 与 <code>.notes.md</code> 文件，或在软件内清除对应内容；</li>
+            <li><strong>独立 Markdown 笔记</strong>：删除系统“文档”目录下 <code>pdf-note/notes/</code> 中对应的文件；</li>
+            <li><strong>阅读进度、最近文件与界面设置</strong>：在软件设置中清除，或卸载软件 / 清理 WebView 本地数据即可一并移除；</li>
+            <li><strong>卸载软件</strong>：卸载后不会保留任何由本软件产生的云端数据，因为本软件不存在云端数据。</li>
+          </ul>
+        </section>
+
+        <section id="children">
+          <h2><span class="num">07</span>儿童隐私</h2>
+          <p>本软件不面向儿童专门设计，也不会主动收集任何年龄段的个人信息。由于本软件不收集任何个人数据，因此不存在收集儿童个人信息的情形。如监护人发现儿童在使用过程中遇到任何问题，可通过本政策末尾的联系方式与我们联系。</p>
+        </section>
+
+        <section id="changes">
+          <h2><span class="num">08</span>政策更新</h2>
+          <p>我们可能因软件功能变化或法律法规要求而更新本隐私政策。更新后的政策将在本页面发布，并同步修改页面顶部的“更新日期”。若涉及重大变更（例如未来新增任何需要联网的数据处理功能），我们会在软件更新说明或网站显著位置予以提示。</p>
+          <p>建议您定期查阅本页面以了解最新的隐私保护措施。您继续使用本软件即表示接受更新后的隐私政策。</p>
+        </section>
+
+        <section id="contact">
+          <h2><span class="num">09</span>联系我们</h2>
+          <p>如果您对本隐私政策或本软件的数据处理方式有任何疑问、意见或建议，欢迎通过以下方式联系我们：</p>
+          <div class="contact-grid">
+            <div class="contact-item">
+              <span>电子邮箱</span>
+              <a href="mailto:854982774@qq.com">854982774@qq.com</a>
+            </div>
+            <div class="contact-item">
+              <span>GitHub 仓库</span>
+              <a href="https://github.com/landian004/PDFEpubNote" target="_blank" rel="noopener">github.com/landian004/PDFEpubNote</a>
+            </div>
+            <div class="contact-item">
+              <span>Gitee 仓库</span>
+              <a href="https://gitee.com/wei-zhang/pdfepub-note" target="_blank" rel="noopener">gitee.com/wei-zhang/pdfepub-note</a>
+            </div>
+          </div>
+        </section>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div class="footer-brand">
+          <a class="brand" href="index.html">
+            <span class="brand-mark">PEN</span>
+            <span class="brand-text">
+              <strong>PDFEpubNote</strong>
+              <small>本地 PDF / EPUB 阅读与笔记</small>
+            </span>
+          </a>
+          <p>本地 PDF / EPUB 阅读与笔记，一切笔记自动保存。</p>
+        </div>
+
+        <div class="footer-col">
+          <h4>产品</h4>
+          <a href="index.html#features">功能</a>
+          <a href="index.html#ownership">数据</a>
+          <a href="index.html#install">安装</a>
+          <a href="index.html#faq">常见问题</a>
+          <a href="privacy.html">隐私政策</a>
+        </div>
+
+        <div class="footer-col">
+          <h4>开源仓库</h4>
+          <a href="https://gitee.com/wei-zhang/pdfepub-note" target="_blank" rel="noopener">Gitee · wei-zhang/pdfepub-note</a>
+          <a href="https://github.com/landian004/PDFEpubNote" target="_blank" rel="noopener">GitHub · landian004/PDFEpubNote</a>
+          <a href="mailto:854982774@qq.com">854982774@qq.com</a>
+        </div>
+      </div>
+
+      <div class="footer-bottom">
+        <span>PDFEpubNote v1.0.1 · Windows / Linux / macOS</span>
+        <span>© 2026 PDFEpubNote. 保留所有权利。</span>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>
