@@ -238,14 +238,113 @@ export async function parseEpub(data: Uint8Array, fallbackTitle: string): Promis
   const blobUrls: string[] = [];
   const chapters: EpubChapter[] = [];
   const chapterPaths: string[] = [];
+  const rawBodies: string[] = [];
   for (const href of hrefList) {
     const chapterPath = resolvePath(opfDir, href);
     const bytes = readEntry(chapterPath);
     if (!bytes) continue;
     const bodyHtml = extractBodyHtml(decodeText(bytes));
     if (!bodyHtml.trim()) continue;
+    rawBodies.push(bodyHtml);
+    chapterPaths.push(chapterPath);
+  }
+  if (rawBodies.length === 0) {
+    throw new Error(t("epub.noChapters"));
+  }
 
-    const sanitized = DOMPurify.sanitize(bodyHtml, {
+  const pathToChapter = new Map<string, number>();
+  chapterPaths.forEach((p, i) => pathToChapter.set(p, i));
+  const rawDocs = rawBodies.map((html) => {
+    const div = document.createElement("div");
+    div.innerHTML = html;
+    return div;
+  });
+  const findById = (root: ParentNode, id: string): HTMLElement | null => {
+    if (!id) return null;
+    for (const el of Array.from(root.querySelectorAll<HTMLElement>("[id]"))) {
+      if (el.id === id) return el;
+    }
+    return null;
+  };
+  const looksLikeFootnoteTarget = (el: Element): boolean => {
+    const type = `${el.getAttribute("epub:type") ?? ""} ${el.getAttribute("role") ?? ""}`.toLowerCase();
+    if (/footnote|endnote|rearnote|doc-footnote|doc-endnote|doc-noteref|note-ref/.test(type)) return true;
+    const clsId = `${el.getAttribute("class") ?? ""} ${el.id ?? ""}`.toLowerCase();
+    return /(^|[\s_-])(footnote|endnote|rearnote|fn|note|footnote-body|endnote-body)([\s_-]*\d+)?($|[\s_-])/.test(
+      clsId,
+    );
+  };
+  const isFootnoteRef = (a: Element, target: HTMLElement | null): boolean => {
+    const type = `${a.getAttribute("epub:type") ?? ""} ${a.getAttribute("role") ?? ""}`.toLowerCase();
+    const clsId = `${a.getAttribute("class") ?? ""} ${a.id ?? ""}`.toLowerCase();
+    if (/noteref|doc-noteref|footnote-ref|footnote-link|fnref|note-ref/.test(type)) return true;
+    if (/noteref|footnote-ref|footnote-link|fnref|note-ref/.test(clsId)) return true;
+    if (!target || !looksLikeFootnoteTarget(target)) return false;
+    const text = (a.textContent ?? "").replace(/\s+/g, "");
+    const inSup = !!a.closest("sup") || !!a.querySelector("sup");
+    return inSup || text.length <= 8;
+  };
+  const isBacklinkAnchor = (a: Element): boolean => {
+    const type = `${a.getAttribute("epub:type") ?? ""} ${a.getAttribute("role") ?? ""} ${a.getAttribute("class") ?? ""}`.toLowerCase();
+    if (/backlink|footnote-back|noteref-back|doc-backlink|footnote-return/.test(type)) return true;
+    const text = (a.textContent ?? "").replace(/\s+/g, "");
+    return /^[↩↑↵←⏎🔙]+$/.test(text);
+  };
+
+  const xlinkNs = "http://www.w3.org/1999/xlink";
+  for (let ci = 0; ci < rawDocs.length; ci++) {
+    const rawContainer = rawDocs[ci];
+    const chapterPath = chapterPaths[ci];
+    const chapterDir = dirname(chapterPath);
+
+    // 解析链接：内部链接记录目标章节与锚点，外部链接记录地址，脚注引用额外标记
+    for (const a of Array.from(rawContainer.querySelectorAll("a"))) {
+      const rawHref = (a.getAttribute("href") ?? "").trim();
+      let internalChapter: number | undefined;
+      let internalAnchor: string | undefined;
+      let external: string | undefined;
+      if (/^(https?:|mailto:)/i.test(rawHref)) {
+        external = rawHref;
+      } else if (rawHref && !/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(rawHref)) {
+        const hashIdx = rawHref.indexOf("#");
+        const pathPart = (hashIdx >= 0 ? rawHref.slice(0, hashIdx) : rawHref).split("?")[0];
+        let anchorPart = hashIdx >= 0 ? rawHref.slice(hashIdx + 1) : "";
+        try {
+          anchorPart = decodeURIComponent(anchorPart);
+        } catch {
+          // 保留原始锚点
+        }
+        const targetPath = pathPart ? resolvePath(chapterDir, pathPart) : chapterPath;
+        const targetChapter = pathToChapter.get(targetPath);
+        if (targetChapter !== undefined) {
+          internalChapter = targetChapter;
+          internalAnchor = anchorPart || undefined;
+        }
+      }
+
+      let footnote = false;
+      let backlink = isBacklinkAnchor(a);
+      if (internalChapter !== undefined && internalAnchor) {
+        const target = findById(rawDocs[internalChapter], internalAnchor);
+        if (target) {
+          const targetMarker = `${target.getAttribute("epub:type") ?? ""} ${target.getAttribute("role") ?? ""} ${target.getAttribute("class") ?? ""}`.toLowerCase();
+          if (/noteref|footnote-ref|fnref/.test(targetMarker)) backlink = true;
+          footnote = isFootnoteRef(a, target);
+        }
+      }
+      a.removeAttribute("href");
+      if (backlink) a.setAttribute("data-epub-backlink", "1");
+      if (external) {
+        a.setAttribute("data-epub-external", external);
+      } else if (internalChapter !== undefined) {
+        a.setAttribute("data-epub-link", "internal");
+        a.setAttribute("data-epub-chapter", String(internalChapter));
+        if (internalAnchor) a.setAttribute("data-epub-anchor", internalAnchor);
+        if (footnote) a.setAttribute("data-epub-footnote", "1");
+      }
+    }
+
+    const sanitized = DOMPurify.sanitize(rawContainer.innerHTML, {
       FORBID_TAGS: [
         "style",
         "link",
@@ -265,7 +364,6 @@ export async function parseEpub(data: Uint8Array, fallbackTitle: string): Promis
     const container = document.createElement("div");
     container.innerHTML = sanitized;
 
-    const chapterDir = dirname(chapterPath);
     const toBlobUrl = (rawSrc: string): string | null => {
       const src = rawSrc.trim();
       if (!src || /^(data:|https?:|blob:)/i.test(src)) return src || null;
@@ -294,7 +392,6 @@ export async function parseEpub(data: Uint8Array, fallbackTitle: string): Promis
       }
     }
     // 封面等页面常使用 SVG <image xlink:href> 引用图片，也需要替换为 Blob URL
-    const xlinkNs = "http://www.w3.org/1999/xlink";
     for (const image of Array.from(container.querySelectorAll("image"))) {
       const href =
         image.getAttribute("href") ??
@@ -314,24 +411,11 @@ export async function parseEpub(data: Uint8Array, fallbackTitle: string): Promis
       }
     }
 
-    // 移除链接跳转，避免 WebView 离开应用
-    for (const a of Array.from(container.querySelectorAll("a"))) {
-      a.removeAttribute("href");
-    }
-
     chapters.push({ html: container.innerHTML });
-    chapterPaths.push(chapterPath);
-  }
-
-  if (chapters.length === 0) {
-    for (const url of blobUrls) URL.revokeObjectURL(url);
-    throw new Error(t("epub.noChapters"));
   }
 
   // ---------- 解析目录（EPUB3 nav 或 EPUB2 NCX） ----------
   const toc: EpubTocItem[] = [];
-  const pathToChapter = new Map<string, number>();
-  chapterPaths.forEach((p, i) => pathToChapter.set(p, i));
   const pushTocEntry = (label: string, href: string, baseDir: string): void => {
     const cleanLabel = label.replace(/\s+/g, " ").trim();
     if (!cleanLabel || !href) return;

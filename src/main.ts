@@ -22,6 +22,7 @@ import {
   loadAnnotations,
   loadAppNote,
   loadNotes,
+  openExternalUrl,
   pathExists,
   pickEpub,
   pickMarkdownFile,
@@ -877,6 +878,160 @@ window.addEventListener("pagehide", () => {
   if (!tab) return;
   captureEpubProgress(tab, true);
 });
+
+/* ---------------- EPUB 链接跳转与脚注小窗 ---------------- */
+
+let epubFootnotePopup: HTMLDivElement | null = null;
+let epubFootnoteRef: HTMLElement | null = null;
+
+function findEpubElementById(root: ParentNode, id: string): HTMLElement | null {
+  if (!id) return null;
+  for (const el of Array.from(root.querySelectorAll<HTMLElement>("[id]"))) {
+    if (el.id === id) return el;
+  }
+  return null;
+}
+
+function closeEpubFootnotePopup(): void {
+  if (epubFootnotePopup) {
+    epubFootnotePopup.remove();
+    epubFootnotePopup = null;
+  }
+  if (epubFootnoteRef) {
+    epubFootnoteRef.classList.remove("epub-footnote-open");
+    epubFootnoteRef = null;
+  }
+}
+
+function navigateEpubInternalLink(link: HTMLElement): void {
+  const chapter = Number(link.dataset.epubChapter);
+  if (!Number.isFinite(chapter)) return;
+  const section = $("epub-content").querySelector<HTMLElement>(
+    `.epub-chapter[data-index="${chapter}"]`,
+  );
+  if (!section) return;
+  let target: HTMLElement = section;
+  const anchor = link.dataset.epubAnchor;
+  if (anchor) {
+    const el = findEpubElementById(section, anchor);
+    if (el) target = el;
+  }
+  target.scrollIntoView({ block: "start", behavior: "smooth" });
+}
+
+function handleEpubLinkClick(link: HTMLAnchorElement): void {
+  if (link.dataset.epubFootnote === "1") {
+    openEpubFootnotePopup(link);
+    return;
+  }
+  if (link.dataset.epubLink === "internal") {
+    closeEpubFootnotePopup();
+    navigateEpubInternalLink(link);
+    return;
+  }
+  const external = link.dataset.epubExternal;
+  if (external) {
+    closeEpubFootnotePopup();
+    void openExternalUrl(external).catch((err) => {
+      toast(t("toast.openLinkFailed", { err: String(err) }));
+    });
+  }
+}
+
+function openEpubFootnotePopup(ref: HTMLElement): void {
+  if (epubFootnoteRef === ref && epubFootnotePopup) {
+    closeEpubFootnotePopup();
+    return;
+  }
+  const chapter = Number(ref.dataset.epubChapter);
+  const anchor = ref.dataset.epubAnchor;
+  if (!Number.isFinite(chapter) || !anchor) {
+    navigateEpubInternalLink(ref);
+    return;
+  }
+  const section = $("epub-content").querySelector<HTMLElement>(
+    `.epub-chapter[data-index="${chapter}"]`,
+  );
+  const target = section ? findEpubElementById(section, anchor) : null;
+  if (!target) {
+    closeEpubFootnotePopup();
+    navigateEpubInternalLink(ref);
+    return;
+  }
+  closeEpubFootnotePopup();
+
+  const popup = document.createElement("div");
+  popup.className = "epub-footnote-popup";
+  popup.setAttribute("role", "dialog");
+  popup.setAttribute("aria-label", t("epub.footnote"));
+
+  const content = document.createElement("div");
+  content.className = "epub-footnote-content";
+  const clone = target.cloneNode(true) as HTMLElement;
+  for (const el of Array.from(clone.querySelectorAll<HTMLElement>("[id]"))) {
+    el.removeAttribute("id");
+  }
+  for (const a of Array.from(clone.querySelectorAll<HTMLAnchorElement>("a"))) {
+    if (a.hasAttribute("data-epub-backlink")) {
+      a.remove();
+      continue;
+    }
+    const text = (a.textContent ?? "").trim();
+    if (/^[↩↑↵←⏎🔙]+$/.test(text)) a.remove();
+  }
+  content.innerHTML = clone.innerHTML.trim() || clone.textContent || "";
+  content.addEventListener("click", (e) => {
+    const link = (e.target as HTMLElement).closest<HTMLAnchorElement>("a");
+    if (!link) return;
+    e.preventDefault();
+    handleEpubLinkClick(link);
+  });
+
+  const closeBtn = document.createElement("button");
+  closeBtn.type = "button";
+  closeBtn.className = "epub-footnote-close";
+  closeBtn.textContent = "×";
+  closeBtn.title = t("common.close");
+  closeBtn.setAttribute("aria-label", t("common.close"));
+  closeBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    closeEpubFootnotePopup();
+  });
+
+  popup.append(content, closeBtn);
+  document.body.append(popup);
+
+  const refRect = ref.getBoundingClientRect();
+  const popupRect = popup.getBoundingClientRect();
+  const margin = 8;
+  const left = Math.min(
+    Math.max(margin, window.innerWidth - popupRect.width - margin),
+    Math.max(margin, refRect.left),
+  );
+  let top = refRect.bottom + 6;
+  if (top + popupRect.height > window.innerHeight - margin) {
+    top = Math.max(margin, refRect.top - popupRect.height - 6);
+  }
+  popup.style.left = `${left}px`;
+  popup.style.top = `${top}px`;
+
+  epubFootnotePopup = popup;
+  epubFootnoteRef = ref;
+  ref.classList.add("epub-footnote-open");
+}
+
+document.addEventListener(
+  "mousedown",
+  (e) => {
+    if (!epubFootnotePopup) return;
+    const target = e.target as Node;
+    if (epubFootnotePopup.contains(target)) return;
+    if (target instanceof Element && target.closest("a[data-epub-footnote]")) return;
+    closeEpubFootnotePopup();
+  },
+  true,
+);
+$("epub-reader").addEventListener("scroll", closeEpubFootnotePopup, { passive: true });
 
 function getMargins(page: number): Margins {
   return doc.crop.pages[String(page)] ?? doc.crop.default;
@@ -1849,6 +2004,7 @@ function applyEpubHighlights(content: HTMLElement): void {
 }
 
 function renderEpubContent(tab: EpubTab, preserveScroll: boolean): void {
+  closeEpubFootnotePopup();
   const content = $("epub-content");
   const ratio = preserveScroll ? currentEpubScrollRatio() : tab.progressRatio;
   tab.progressRatio = Math.min(1, Math.max(0, ratio));
@@ -2103,6 +2259,7 @@ async function activateTab(id: string | null): Promise<void> {
   }
   activeTabId = id;
   epubSelection = null;
+  closeEpubFootnotePopup();
   closeTocPopover();
   closeSearchPanel();
   window.getSelection()?.removeAllRanges();
@@ -2555,8 +2712,10 @@ $("epub-font-size").addEventListener("change", () => applyEpubSettings(true));
 $("epub-line-height").addEventListener("input", () => applyEpubSettings(true));
 $("epub-margin").addEventListener("change", () => applyEpubSettings(true));
 $("epub-content").addEventListener("click", (e) => {
-  const target = e.target as HTMLElement;
-  if (target.closest("a")) e.preventDefault();
+  const link = (e.target as HTMLElement).closest<HTMLAnchorElement>("a");
+  if (!link) return;
+  e.preventDefault();
+  handleEpubLinkClick(link);
 });
 $("epub-content").addEventListener("mouseup", () => {
   if (!activeEpubTab()) return;
@@ -4716,6 +4875,10 @@ window.addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "o") {
     e.preventDefault();
     void openPdf();
+    return;
+  }
+  if (e.key === "Escape" && epubFootnotePopup) {
+    closeEpubFootnotePopup();
     return;
   }
   if (e.key === "Escape" && !$("settings-overlay").hidden) {

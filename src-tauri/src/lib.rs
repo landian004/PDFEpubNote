@@ -519,6 +519,43 @@ fn delete_app_note(id: String) -> Result<(), String> {
     Ok(())
 }
 
+/// 使用系统默认浏览器打开外部链接（仅允许 http/https/mailto）
+#[tauri::command]
+fn open_external_url(url: String) -> Result<(), String> {
+    let trimmed = url.trim();
+    let lower = trimmed.to_lowercase();
+    if !(lower.starts_with("http://")
+        || lower.starts_with("https://")
+        || lower.starts_with("mailto:"))
+    {
+        return Err("不支持的链接协议".to_string());
+    }
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("cmd")
+            .args(["/C", "start", "", trimmed])
+            .spawn()
+            .map_err(|e| format!("打开链接失败: {e}"))?;
+        Ok(())
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg(trimmed)
+            .spawn()
+            .map_err(|e| format!("打开链接失败: {e}"))?;
+        Ok(())
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(trimmed)
+            .spawn()
+            .map_err(|e| format!("打开链接失败: {e}"))?;
+        Ok(())
+    }
+}
+
 /// 列出所有非空的应用内托管笔记（用于重启后恢复标签页）
 #[tauri::command]
 fn list_app_notes() -> Result<Vec<AppNote>, String> {
@@ -570,7 +607,8 @@ pub fn run() {
             load_app_note,
             get_notes_dir,
             delete_app_note,
-            list_app_notes
+            list_app_notes,
+            open_external_url
         ])
         .run(tauri::generate_context!())
         .expect("启动 Tauri 应用失败");

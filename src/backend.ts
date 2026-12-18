@@ -302,3 +302,14 @@ export async function listAppNotes(): Promise<AppNoteRecord[]> {
   notes.sort((a, b) => a.id.localeCompare(b.id));
   return notes;
 }
+
+/** 使用系统默认浏览器打开外部链接（仅允许 http/https/mailto） */
+export async function openExternalUrl(url: string): Promise<void> {
+  const trimmed = url.trim();
+  if (!/^(https?:|mailto:)/i.test(trimmed)) return;
+  if (isTauri()) {
+    await invoke("open_external_url", { url: trimmed });
+    return;
+  }
+  window.open(trimmed, "_blank", "noopener,noreferrer");
+}
