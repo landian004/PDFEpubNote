@@ -3,7 +3,7 @@ import alipayImg from "./assets/alipay.jpg";
 import wechatPayImg from "./assets/wechat-pay.png";
 import { marked } from "marked";
 import DOMPurify from "dompurify";
-import { PdfViewer, type Tool } from "./pdfView";
+import { PdfViewer, type PdfReadingProgress, type Tool } from "./pdfView";
 import { Annotator } from "./annotator";
 import { TextSelector } from "./textSelection";
 import { parseEpub, type EpubChapter, type EpubTocItem } from "./epub";
@@ -80,6 +80,8 @@ interface PdfTab extends TabBase {
   path: string;
   doc: AnnotationDoc;
   notesText: string;
+  /** 阅读进度（页码 + 页内偏移），切换标签与重启后恢复 */
+  progress: PdfReadingProgress;
 }
 
 interface NoteTab extends TabBase {
@@ -89,6 +91,10 @@ interface NoteTab extends TabBase {
   /** 应用内托管笔记的存储 ID */
   noteId: string;
   content: string;
+  /** 编辑区滚动比例 0–1，切换标签与重启后恢复 */
+  scrollRatio: number;
+  /** 预览区滚动比例 0–1，切换标签与重启后恢复 */
+  previewScrollRatio: number;
 }
 
 interface EpubTab extends TabBase {
@@ -633,6 +639,7 @@ applyLanguageClass();
 let tabs: DocTab[] = [];
 let activeTabId: string | null = null;
 let viewerLoadedPath: string | null = null;
+let pdfProgressRestoring = false;
 let tabSeq = 0;
 let sessionRestoreDone = false;
 
@@ -873,10 +880,152 @@ for (const ev of ["wheel", "touchstart", "pointerdown", "mousedown", "keydown"])
     { passive: true },
   );
 }
+/* ---------------- PDF 阅读进度 ---------------- */
+
+const PDF_PROGRESS_KEY_PREFIX = "pdfnote:pdfProgress:";
+let pdfProgressPersistTimer = 0;
+
+function clampProgressRatio(value: unknown): number {
+  const n = Number(value);
+  return Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 0;
+}
+
+function readStoredPdfProgress(path: string): PdfReadingProgress {
+  try {
+    const raw = localStorage.getItem(`${PDF_PROGRESS_KEY_PREFIX}${path}`);
+    if (!raw) return { page: 1, offsetRatio: 0 };
+    const parsed = JSON.parse(raw) as { page?: unknown; offsetRatio?: unknown } | null;
+    const page = Number(parsed?.page);
+    const offset = Number(parsed?.offsetRatio);
+    if (!Number.isFinite(page) || page < 1) return { page: 1, offsetRatio: 0 };
+    return {
+      page: Math.floor(page),
+      offsetRatio: Number.isFinite(offset) ? Math.max(-1, Math.min(2, offset)) : 0,
+    };
+  } catch {
+    return { page: 1, offsetRatio: 0 };
+  }
+}
+
+function persistPdfProgress(tab: PdfTab): void {
+  try {
+    localStorage.setItem(`${PDF_PROGRESS_KEY_PREFIX}${tab.path}`, JSON.stringify(tab.progress));
+  } catch {
+    // 忽略存储失败
+  }
+}
+
+function schedulePdfProgressPersist(tab: PdfTab): void {
+  window.clearTimeout(pdfProgressPersistTimer);
+  pdfProgressPersistTimer = window.setTimeout(() => persistPdfProgress(tab), 250);
+}
+
+function capturePdfProgress(tab: PdfTab, persist = true): void {
+  if (viewerLoadedPath !== tab.path || !viewer.hasDocument) return;
+  tab.progress = viewer.getReadingProgress();
+  if (persist) persistPdfProgress(tab);
+}
+
+/* ---------------- Markdown 笔记阅读进度 ---------------- */
+
+const NOTE_PROGRESS_KEY_PREFIX = "pdfnote:noteProgress:";
+let noteProgressPersistTimer = 0;
+
+function noteProgressStorageKey(filePath: string | null, noteId: string): string {
+  return filePath ? `file:${filePath}` : `app:${noteId}`;
+}
+
+function readStoredNoteProgress(
+  filePath: string | null,
+  noteId: string,
+): { editor: number; preview: number } {
+  try {
+    const raw = localStorage.getItem(
+      `${NOTE_PROGRESS_KEY_PREFIX}${noteProgressStorageKey(filePath, noteId)}`,
+    );
+    if (!raw) return { editor: 0, preview: 0 };
+    const parsed = JSON.parse(raw) as { editor?: unknown; preview?: unknown } | null;
+    return {
+      editor: clampProgressRatio(parsed?.editor),
+      preview: clampProgressRatio(parsed?.preview),
+    };
+  } catch {
+    return { editor: 0, preview: 0 };
+  }
+}
+
+function persistNoteProgress(tab: NoteTab): void {
+  try {
+    localStorage.setItem(
+      `${NOTE_PROGRESS_KEY_PREFIX}${noteProgressStorageKey(tab.filePath, tab.noteId)}`,
+      JSON.stringify({
+        editor: clampProgressRatio(tab.scrollRatio),
+        preview: clampProgressRatio(tab.previewScrollRatio),
+      }),
+    );
+  } catch {
+    // 忽略存储失败
+  }
+}
+
+function scheduleNoteProgressPersist(tab: NoteTab): void {
+  window.clearTimeout(noteProgressPersistTimer);
+  noteProgressPersistTimer = window.setTimeout(() => persistNoteProgress(tab), 250);
+}
+
+function elementScrollRatio(el: HTMLElement): number {
+  const max = el.scrollHeight - el.clientHeight;
+  return max > 0 ? Math.min(1, Math.max(0, el.scrollTop / max)) : 0;
+}
+
+function applyElementScrollRatio(el: HTMLElement, ratio: number): void {
+  const max = Math.max(0, el.scrollHeight - el.clientHeight);
+  el.scrollTop = clampProgressRatio(ratio) * max;
+}
+
+function captureNoteProgress(tab: NoteTab, persist = true): void {
+  if (activeNoteTab()?.id !== tab.id) return;
+  if (noteTabEditor.clientHeight > 0) {
+    tab.scrollRatio = elementScrollRatio(noteTabEditor);
+  }
+  if (noteTabPreview.clientHeight > 0) {
+    tab.previewScrollRatio = elementScrollRatio(noteTabPreview);
+  }
+  if (persist) persistNoteProgress(tab);
+}
+
+function restoreNoteProgress(tab: NoteTab): void {
+  applyElementScrollRatio(noteTabEditor, tab.scrollRatio);
+  applyElementScrollRatio(noteTabPreview, tab.previewScrollRatio);
+}
+
+noteTabEditor.addEventListener(
+  "scroll",
+  () => {
+    const tab = activeNoteTab();
+    if (!tab) return;
+    captureNoteProgress(tab, false);
+    scheduleNoteProgressPersist(tab);
+  },
+  { passive: true },
+);
+noteTabPreview.addEventListener(
+  "scroll",
+  () => {
+    const tab = activeNoteTab();
+    if (!tab) return;
+    captureNoteProgress(tab, false);
+    scheduleNoteProgressPersist(tab);
+  },
+  { passive: true },
+);
+
 window.addEventListener("pagehide", () => {
-  const tab = activeEpubTab();
+  const tab = activeTab();
   if (!tab) return;
-  captureEpubProgress(tab, true);
+  if (tab.kind === "epub") captureEpubProgress(tab, true);
+  else if (tab.kind === "pdf") capturePdfProgress(tab, true);
+  else captureNoteProgress(tab, true);
 });
 
 /* ---------------- EPUB 链接跳转与脚注小窗 ---------------- */
@@ -1662,13 +1811,17 @@ function noteTitleFromContent(content: string, filePath: string | null): string 
 
 function makeNoteTab(content: string, filePath: string | null, noteId?: string): NoteTab {
   const id = nextTabId();
+  const resolvedNoteId = noteId ?? `note-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  const storedProgress = readStoredNoteProgress(filePath, resolvedNoteId);
   return {
     id,
     kind: "note",
     title: noteTitleFromContent(content, filePath),
     filePath,
-    noteId: noteId ?? `note-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+    noteId: resolvedNoteId,
     content,
+    scrollRatio: storedProgress.editor,
+    previewScrollRatio: storedProgress.preview,
   };
 }
 
@@ -1834,12 +1987,18 @@ async function showPdfTab(tab: PdfTab): Promise<void> {
   setActiveTab("annotations");
   setTool("select");
   setInteractionMode("text");
-  if (viewerLoadedPath !== tab.path) {
-    textSelector.resetDocument();
-    await viewer.load(tab.path);
-    viewerLoadedPath = tab.path;
-  } else {
-    annotator.refreshAll();
+  pdfProgressRestoring = true;
+  try {
+    if (viewerLoadedPath !== tab.path) {
+      textSelector.resetDocument();
+      await viewer.load(tab.path);
+      viewerLoadedPath = tab.path;
+    } else {
+      annotator.refreshAll();
+    }
+    viewer.restoreReadingProgress(tab.progress);
+  } finally {
+    pdfProgressRestoring = false;
   }
   $("crop-page-num").textContent = String(viewer.getCurrentPage() || 1);
   loadNotesIntoUI();
@@ -1917,6 +2076,7 @@ function showNoteTab(tab: NoteTab): void {
   $("note-workspace-title").textContent = tab.filePath ? baseName(tab.filePath) : tab.title;
   $("note-workspace-title").title = tab.filePath ?? t("noteTab.autoSavedTitle");
   renderNoteTabPreview();
+  restoreNoteProgress(tab);
   refreshAllMarkdownEditorOverlays(true);
   hideContextMenu();
 }
@@ -2297,7 +2457,11 @@ async function activateTab(id: string | null): Promise<void> {
   await flushActiveSaves();
   const prev = activeTab();
   if (prev?.kind === "pdf" || prev?.kind === "epub") prev.notesText = notesText;
-  if (prev?.kind === "epub") {
+  if (prev?.kind === "pdf") {
+    capturePdfProgress(prev, true);
+  } else if (prev?.kind === "note") {
+    captureNoteProgress(prev, true);
+  } else if (prev?.kind === "epub") {
     captureEpubProgress(prev, true);
     epubRestoreTabId = null;
   }
@@ -2341,6 +2505,8 @@ async function closeTab(id: string): Promise<void> {
   const tab = tabs[idx];
   const isActive = id === activeTabId;
 
+  if (tab.kind === "pdf") capturePdfProgress(tab, true);
+  if (tab.kind === "note" && isActive) captureNoteProgress(tab, true);
   if (noteTabSaveTarget?.id === id) await flushNoteTabSave();
 
   if (tab.kind === "epub") {
@@ -2502,6 +2668,7 @@ async function restoreOpenTabs(): Promise<void> {
           path: entry.path,
           doc: normalizeDoc(parsed, baseName(entry.path)),
           notesText: notes,
+          progress: readStoredPdfProgress(entry.path),
         };
         tabs.push(tab);
         if (entry.active) activeToRestore = tab;
@@ -2607,6 +2774,7 @@ async function openPdfFromPath(path: string): Promise<void> {
     path,
     doc: normalizeDoc(parsed, baseName(path)),
     notesText: notes,
+    progress: readStoredPdfProgress(path),
   };
   tabs.push(tab);
   try {
@@ -3067,7 +3235,18 @@ document.addEventListener(
 );
 window.addEventListener("blur", hideContextMenu);
 window.addEventListener("resize", hideContextMenu);
-pdfScroll.addEventListener("scroll", hideContextMenu, { passive: true });
+pdfScroll.addEventListener(
+  "scroll",
+  () => {
+    hideContextMenu();
+    if (pdfProgressRestoring) return;
+    const tab = activePdfTab();
+    if (!tab || viewerLoadedPath !== tab.path || !viewer.hasDocument) return;
+    tab.progress = viewer.getReadingProgress();
+    schedulePdfProgressPersist(tab);
+  },
+  { passive: true },
+);
 
 // 浏览模式：按住左键拖拽页面（滚动容器）
 pdfScroll.addEventListener("mousedown", (e) => {
@@ -4995,6 +5174,10 @@ window.addEventListener("keydown", (e) => {
 });
 
 window.addEventListener("beforeunload", () => {
+  const tab = activeTab();
+  if (tab?.kind === "pdf") capturePdfProgress(tab, true);
+  else if (tab?.kind === "note") captureNoteProgress(tab, true);
+  else if (tab?.kind === "epub") captureEpubProgress(tab, true);
   void flushActiveSaves();
 });
 

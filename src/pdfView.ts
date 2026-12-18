@@ -273,6 +273,13 @@ export interface PageRenderInfo {
   cropH: number;
 }
 
+export interface PdfReadingProgress {
+  /** 当前页页码（从 1 开始） */
+  page: number;
+  /** 当前页顶部相对滚动容器顶部的偏移，按页面高度归一化（正值表示已向下滚动进入该页） */
+  offsetRatio: number;
+}
+
 export interface PdfViewerOptions {
   /** 页面容器（#pdf-pages） */
   container: HTMLElement;
@@ -343,6 +350,47 @@ export class PdfViewer {
 
   getCurrentPage(): number {
     return this.currentPage;
+  }
+
+  /** 读取当前阅读进度（页码 + 页内偏移），用于标签切换与重启恢复 */
+  getReadingProgress(): PdfReadingProgress {
+    if (!this.pages.length) return { page: this.currentPage, offsetRatio: 0 };
+    const scrollRect = this.opts.scrollEl.getBoundingClientRect();
+    // 直接按当前滚动位置计算所在页，避免 currentPage 依赖 rAF 更新而滞后
+    let pageNum = 1;
+    for (const p of this.pages) {
+      const top = p.cropEl.getBoundingClientRect().top - scrollRect.top;
+      if (top <= 140) pageNum = p.num;
+      else break;
+    }
+    const shell = this.pages.find((p) => p.num === pageNum) ?? this.pages[0];
+    const pageRect = shell.cropEl.getBoundingClientRect();
+    const offsetRatio =
+      pageRect.height > 0 ? (scrollRect.top - pageRect.top) / pageRect.height : 0;
+    return {
+      page: shell.num,
+      offsetRatio: Math.max(-1, Math.min(2, offsetRatio)),
+    };
+  }
+
+  /** 恢复阅读进度：先定位到对应页，再按页面高度比例还原页内滚动偏移 */
+  restoreReadingProgress(progress: PdfReadingProgress): void {
+    if (!this.pages.length) return;
+    const pageCount = this.pageInfos.length;
+    const page = Math.min(pageCount, Math.max(1, Math.round(progress.page) || 1));
+    const shell = this.pages.find((p) => p.num === page) ?? this.pages[0];
+    if (!shell) return;
+    const scrollEl = this.opts.scrollEl;
+    this.setCurrentPage(shell.num);
+    const scrollRect = scrollEl.getBoundingClientRect();
+    const pageRect = shell.cropEl.getBoundingClientRect();
+    const currentRatio =
+      pageRect.height > 0 ? (scrollRect.top - pageRect.top) / pageRect.height : 0;
+    const desiredRatio = Math.max(-1, Math.min(2, progress.offsetRatio || 0));
+    const delta = (desiredRatio - currentRatio) * pageRect.height;
+    const maxScroll = Math.max(0, scrollEl.scrollHeight - scrollEl.clientHeight);
+    scrollEl.scrollTop = Math.min(maxScroll, Math.max(0, scrollEl.scrollTop + delta));
+    this.handleScroll();
   }
 
   getPageInfo(page: number): PageInfo | undefined {
