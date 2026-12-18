@@ -10,7 +10,6 @@ import { parseEpub, type EpubChapter, type EpubTocItem } from "./epub";
 import {
   applyI18nToDom,
   getLang,
-  langDisplayName,
   setLang,
   t,
   type Lang,
@@ -237,16 +236,8 @@ document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
     <div class="tb-spacer"></div>
     <div class="tb-group">
       <button id="btn-search" class="btn" data-i18n-title="toolbar.searchTitle" data-i18n="toolbar.search" title="搜索 PDF / EPUB 文字、批注与笔记">搜索</button>
-      <button id="btn-hidpi" class="btn" data-i18n-title="toolbar.hiDpiTitle" data-i18n="toolbar.hiDpi" title="高分屏高清渲染：按屏幕像素密度（至少 2x、最高 4x）渲染页面，提升高分屏清晰度">高分屏</button>
       <button id="btn-toggle-panel" class="btn" data-i18n-title="toolbar.panelTitle" data-i18n="toolbar.panel" title="显示/隐藏批注与笔记面板">笔记面板</button>
-      <div class="lang-wrap" id="lang-wrap">
-        <button id="btn-lang" class="btn" data-i18n-title="toolbar.langTitle" title="切换界面语言">中文 ▾</button>
-        <div id="lang-menu" class="lang-menu" hidden>
-          <button class="lang-item" data-lang="zh" type="button">中文</button>
-          <button class="lang-item" data-lang="en" type="button">English</button>
-        </div>
-      </div>
-      <button id="btn-about" class="btn" data-i18n-title="toolbar.aboutTitle" data-i18n="toolbar.about" title="关于 PDFEpubNote">关于</button>
+      <button id="btn-settings" class="btn" data-i18n-title="toolbar.settingsTitle" data-i18n="toolbar.settings" title="打开设置面板">设置</button>
     </div>
   </header>
 
@@ -487,6 +478,49 @@ document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
     </div>
     <div id="toc-list" class="toc-list"></div>
     <div id="toc-nomatch" class="toc-empty" hidden></div>
+  </div>
+
+  <div id="settings-overlay" class="settings-overlay" hidden>
+    <div class="settings-panel" role="dialog" aria-modal="true" data-i18n-aria-label="settings.aria" aria-label="设置">
+      <div class="settings-header">
+        <span class="settings-title" data-i18n="settings.title">设置</span>
+        <button id="settings-close" class="about-close" data-i18n-title="common.close" title="关闭">×</button>
+      </div>
+      <div class="settings-body">
+        <div class="settings-row">
+          <div class="settings-row-label">
+            <span class="settings-label" data-i18n="settings.language">界面语言</span>
+          </div>
+          <div class="settings-options" id="settings-lang-group">
+            <button class="btn settings-option lang-option" data-lang="zh" type="button">中文</button>
+            <button class="btn settings-option lang-option" data-lang="en" type="button">English</button>
+          </div>
+        </div>
+        <div class="settings-row">
+          <div class="settings-row-label">
+            <span class="settings-label" data-i18n="settings.hiDpi">高分屏高清渲染</span>
+            <span class="settings-hint" data-i18n="toolbar.hiDpiTitle">高分屏高清渲染：按屏幕像素密度（至少 2x、最高 4x）渲染页面，提升高分屏清晰度</span>
+          </div>
+          <button id="btn-hidpi" class="btn" data-i18n-title="toolbar.hiDpiTitle" data-i18n="toolbar.hiDpi" title="高分屏高清渲染：按屏幕像素密度（至少 2x、最高 4x）渲染页面，提升高分屏清晰度">高分屏</button>
+        </div>
+        <div class="settings-row settings-row-column">
+          <div class="settings-row-label">
+            <span class="settings-label" data-i18n="settings.startup">启动时</span>
+            <span class="settings-hint" data-i18n="settings.startupHint">选择下次启动软件时是打开空白会话，还是恢复上次打开的文档。</span>
+          </div>
+          <div class="settings-options" id="startup-mode-group">
+            <button class="btn settings-option" data-startup-mode="empty" type="button" data-i18n="settings.startupEmpty">启动为空会话</button>
+            <button class="btn settings-option" data-startup-mode="restore" type="button" data-i18n="settings.startupRestore">重新加载上次文档</button>
+          </div>
+        </div>
+        <div class="settings-row">
+          <div class="settings-row-label">
+            <span class="settings-label" data-i18n="settings.about">关于 PDFEpubNote</span>
+          </div>
+          <button id="btn-about" class="btn" data-i18n-title="toolbar.aboutTitle" data-i18n="toolbar.about" title="关于 PDFEpubNote">关于</button>
+        </div>
+      </div>
+    </div>
   </div>
 
   <div id="about-overlay" class="about-overlay" hidden>
@@ -1268,7 +1302,7 @@ function refreshToolbarDisabled(): void {
       btn.disabled = !pdfActive;
     }
   }
-  const selector = ".mode-btn, #btn-zoom-in, #btn-zoom-out, #btn-fit, #btn-hidpi, #btn-crop";
+  const selector = ".mode-btn, #btn-zoom-in, #btn-zoom-out, #btn-fit, #btn-crop";
   for (const el of document.querySelectorAll<HTMLButtonElement>(selector)) {
     el.disabled = !pdfActive;
   }
@@ -3879,10 +3913,70 @@ $("confirm-overlay").addEventListener("mousedown", (e) => {
   if (e.target === $("confirm-overlay")) closeConfirmDialog(false);
 });
 
+/* ---------------- 设置面板 ---------------- */
+
+const STARTUP_MODE_KEY = "pdfnote:startupMode";
+
+function getStartupMode(): "empty" | "restore" {
+  try {
+    return localStorage.getItem(STARTUP_MODE_KEY) === "empty" ? "empty" : "restore";
+  } catch {
+    return "restore";
+  }
+}
+
+function applyStartupModeButtons(): void {
+  const mode = getStartupMode();
+  for (const btn of document.querySelectorAll<HTMLButtonElement>("[data-startup-mode]")) {
+    const active = btn.dataset.startupMode === mode;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-pressed", active ? "true" : "false");
+  }
+}
+
+function setStartupMode(mode: "empty" | "restore"): void {
+  try {
+    localStorage.setItem(STARTUP_MODE_KEY, mode);
+  } catch {
+    // 忽略存储失败
+  }
+  applyStartupModeButtons();
+}
+
+for (const btn of document.querySelectorAll<HTMLButtonElement>("[data-startup-mode]")) {
+  btn.addEventListener("click", () => {
+    setStartupMode(btn.dataset.startupMode === "empty" ? "empty" : "restore");
+  });
+}
+applyStartupModeButtons();
+
+const settingsOverlay = $("settings-overlay");
+
+function openSettings(): void {
+  applyLanguageButton();
+  applyStartupModeButtons();
+  settingsOverlay.hidden = false;
+}
+
+function closeSettings(): void {
+  settingsOverlay.hidden = true;
+}
+
+$("btn-settings").addEventListener("click", () => {
+  if (settingsOverlay.hidden) openSettings();
+  else closeSettings();
+});
+$("settings-close").addEventListener("click", closeSettings);
+settingsOverlay.addEventListener("mousedown", (e) => {
+  if (e.target === settingsOverlay) closeSettings();
+});
+
 function closeAbout(): void {
   $("about-overlay").hidden = true;
+  openSettings();
 }
 $("btn-about").addEventListener("click", () => {
+  closeSettings();
   $("about-overlay").hidden = false;
 });
 $("about-close").addEventListener("click", closeAbout);
@@ -4527,22 +4621,15 @@ window.addEventListener("blur", closeSearchPanel);
 
 /* ---------------- 界面语言（中文 / English） ---------------- */
 
-const langWrap = $<HTMLDivElement>("lang-wrap");
-const langBtn = $<HTMLButtonElement>("btn-lang");
-const langMenu = $<HTMLDivElement>("lang-menu");
+const settingsLangGroup = $<HTMLDivElement>("settings-lang-group");
 
 function applyLanguageButton(): void {
   const lang = getLang();
-  langBtn.textContent = `${langDisplayName(lang)} ▾`;
-  for (const item of langMenu.querySelectorAll<HTMLButtonElement>(".lang-item")) {
+  for (const item of settingsLangGroup.querySelectorAll<HTMLButtonElement>(".lang-option")) {
     const active = item.dataset.lang === lang;
     item.classList.toggle("active", active);
     item.setAttribute("aria-pressed", active ? "true" : "false");
   }
-}
-
-function closeLangMenu(): void {
-  langMenu.hidden = true;
 }
 
 function syncUntitledNoteTitles(): void {
@@ -4558,10 +4645,10 @@ function syncUntitledNoteTitles(): void {
 function applyLanguage(): void {
   hideContextMenu();
   closeTocPopover();
-  closeLangMenu();
   applyI18nToDom();
   applyLanguageClass();
   applyLanguageButton();
+  applyStartupModeButtons();
   applyPanelLayout();
   applyNoteOrder();
   applyNotePreviewVisibility();
@@ -4604,35 +4691,16 @@ function applyLanguage(): void {
 }
 
 function setLanguage(lang: Lang): void {
-  closeLangMenu();
   if (lang === getLang()) return;
   setLang(lang);
   applyLanguage();
 }
 
-langBtn.addEventListener("click", () => {
-  if (langMenu.hidden) {
-    applyLanguageButton();
-    langMenu.hidden = false;
-  } else {
-    closeLangMenu();
-  }
-});
-for (const item of langMenu.querySelectorAll<HTMLButtonElement>(".lang-item")) {
+for (const item of settingsLangGroup.querySelectorAll<HTMLButtonElement>(".lang-option")) {
   item.addEventListener("click", () => {
     setLanguage(item.dataset.lang === "en" ? "en" : "zh");
   });
 }
-document.addEventListener(
-  "mousedown",
-  (e) => {
-    if (langMenu.hidden) return;
-    const target = e.target as Node;
-    if (!langWrap.contains(target)) closeLangMenu();
-  },
-  true,
-);
-window.addEventListener("blur", closeLangMenu);
 applyLanguageButton();
 
 /* ---------------- 快捷键 ---------------- */
@@ -4650,6 +4718,10 @@ window.addEventListener("keydown", (e) => {
     void openPdf();
     return;
   }
+  if (e.key === "Escape" && !$("settings-overlay").hidden) {
+    closeSettings();
+    return;
+  }
   if (e.key === "Escape" && !$("about-overlay").hidden) {
     closeAbout();
     return;
@@ -4660,10 +4732,6 @@ window.addEventListener("keydown", (e) => {
   }
   if (e.key === "Escape" && !searchPanel.hidden) {
     closeSearchPanel();
-    return;
-  }
-  if (e.key === "Escape" && !langMenu.hidden) {
-    closeLangMenu();
     return;
   }
   const target = e.target as HTMLElement | null;
@@ -4736,13 +4804,23 @@ showEmptyWorkspace();
 
 void (async () => {
   try {
-    await restoreOpenTabs();
+    if (getStartupMode() === "empty") {
+      // 启动为空会话：不恢复上次标签，也不覆盖已保存的上次会话记录
+      renderTabs();
+      showEmptyWorkspace();
+      sessionRestoreDone = true;
+    } else {
+      await restoreOpenTabs();
+      sessionRestoreDone = true;
+      renderTabs();
+      persistOpenTabs();
+    }
   } catch (err) {
     console.error("恢复上次打开的标签页失败", err);
+    sessionRestoreDone = true;
+    renderTabs();
+    showEmptyWorkspace();
   }
-  sessionRestoreDone = true;
-  renderTabs();
-  persistOpenTabs();
   try {
     const path = await startupPdf();
     if (path) await openPdfFromPath(path);
