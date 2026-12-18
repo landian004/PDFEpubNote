@@ -886,8 +886,8 @@ let epubFootnoteRef: HTMLElement | null = null;
 
 function findEpubElementById(root: ParentNode, id: string): HTMLElement | null {
   if (!id) return null;
-  for (const el of Array.from(root.querySelectorAll<HTMLElement>("[id]"))) {
-    if (el.id === id) return el;
+  for (const el of Array.from(root.querySelectorAll<HTMLElement>("[id],[name]"))) {
+    if (el.id === id || el.getAttribute("name") === id) return el;
   }
   return null;
 }
@@ -938,6 +938,45 @@ function handleEpubLinkClick(link: HTMLAnchorElement): void {
   }
 }
 
+/**
+ * 脚注目标有时只是空的 <a id="fn1"></a> 或内联锚点，真正的脚注文字在父元素或后续兄弟节点中。
+ * 找到实际包含脚注文字的元素作为小窗内容来源。
+ */
+function footnoteContentSource(target: HTMLElement): HTMLElement {
+  const chapter = target.closest(".epub-chapter");
+  const isInline = /^(A|SPAN|SUP|SUB|EM|STRONG|B|I|U|SMALL|MARK|ABBR|CITE|CODE)$/i.test(
+    target.tagName,
+  );
+  const hasText = (target.textContent ?? "").trim().length > 0;
+  const parent = target.parentElement;
+  const singleNoteParent = (p: HTMLElement | null): HTMLElement | null => {
+    if (!p || p === chapter) return null;
+    // 父元素包含多个回链时说明它是脚注列表容器，不能把整组脚注都显示出来
+    if (p.querySelectorAll("[data-epub-backlink]").length > 1) return null;
+    return p;
+  };
+  if (isInline) {
+    const p = singleNoteParent(parent);
+    if (p) return p;
+  } else if (hasText) {
+    return target;
+  } else {
+    const p = singleNoteParent(parent);
+    if (p) return p;
+  }
+  // 从目标元素之后的兄弟节点收集脚注内容
+  if (parent) {
+    const wrap = document.createElement("div");
+    let node: Node | null = target.nextSibling;
+    while (node) {
+      wrap.appendChild(node.cloneNode(true));
+      node = node.nextSibling;
+    }
+    if ((wrap.textContent ?? "").trim()) return wrap;
+  }
+  return target;
+}
+
 function openEpubFootnotePopup(ref: HTMLElement): void {
   if (epubFootnoteRef === ref && epubFootnotePopup) {
     closeEpubFootnotePopup();
@@ -967,7 +1006,8 @@ function openEpubFootnotePopup(ref: HTMLElement): void {
 
   const content = document.createElement("div");
   content.className = "epub-footnote-content";
-  const clone = target.cloneNode(true) as HTMLElement;
+  const source = footnoteContentSource(target);
+  const clone = source.cloneNode(true) as HTMLElement;
   for (const el of Array.from(clone.querySelectorAll<HTMLElement>("[id]"))) {
     el.removeAttribute("id");
   }
@@ -977,15 +1017,16 @@ function openEpubFootnotePopup(ref: HTMLElement): void {
       continue;
     }
     const text = (a.textContent ?? "").trim();
-    if (/^[↩↑↵←⏎🔙]+$/.test(text)) a.remove();
+    if (/^[↩↑↵←⏎🔙]+$/.test(text) || /^(返回|返回正文|back|return|go back)$/i.test(text)) {
+      a.remove();
+    }
   }
-  content.innerHTML = clone.innerHTML.trim() || clone.textContent || "";
-  content.addEventListener("click", (e) => {
-    const link = (e.target as HTMLElement).closest<HTMLAnchorElement>("a");
-    if (!link) return;
-    e.preventDefault();
-    handleEpubLinkClick(link);
-  });
+  const contentText = (clone.textContent ?? "").trim();
+  if (contentText) {
+    content.innerHTML = clone.innerHTML.trim();
+  } else {
+    content.textContent = (target.textContent ?? "").trim();
+  }
 
   const closeBtn = document.createElement("button");
   closeBtn.type = "button";
@@ -2009,7 +2050,10 @@ function renderEpubContent(tab: EpubTab, preserveScroll: boolean): void {
   const ratio = preserveScroll ? currentEpubScrollRatio() : tab.progressRatio;
   tab.progressRatio = Math.min(1, Math.max(0, ratio));
   content.innerHTML = tab.chapters
-    .map((ch, index) => `<section class="epub-chapter" data-index="${index}">${ch.html}</section>`)
+    .map(
+      (ch, index) =>
+        `<section class="epub-chapter" data-index="${index}"${ch.hidden ? " hidden" : ""}>${ch.html}</section>`,
+    )
     .join("");
   applyEpubHighlights(content);
   beginEpubScrollRestore(tab);

@@ -3,6 +3,8 @@ import { t } from "./i18n";
 
 export interface EpubChapter {
   html: string;
+  /** 非 spine 但被链接引用的文档（如独立脚注文件），仅用于脚注/锚点查找，不显示在正文中 */
+  hidden?: boolean;
 }
 
 export interface EpubTocItem {
@@ -254,35 +256,96 @@ export async function parseEpub(data: Uint8Array, fallbackTitle: string): Promis
 
   const pathToChapter = new Map<string, number>();
   chapterPaths.forEach((p, i) => pathToChapter.set(p, i));
+
+  // 部分 EPUB 把脚注/注释放在未列入 spine 的独立 XHTML 文件中；
+  // 将被正文链接引用的这类文档作为隐藏章节加载，以便脚注小窗和锚点跳转能定位内容。
+  const baseChapterCount = rawBodies.length;
+  const extraPaths = new Set<string>();
+  let scanIndex = 0;
+  while (scanIndex < rawBodies.length) {
+    const scanDoc = document.createElement("div");
+    scanDoc.innerHTML = rawBodies[scanIndex];
+    const scanDir = dirname(chapterPaths[scanIndex]);
+    for (const a of Array.from(scanDoc.querySelectorAll("a[href]"))) {
+      const rawHref = (a.getAttribute("href") ?? "").trim();
+      if (
+        !rawHref ||
+        /^(https?:|mailto:)/i.test(rawHref) ||
+        /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(rawHref)
+      ) {
+        continue;
+      }
+      const hashIdx = rawHref.indexOf("#");
+      const pathPart = (hashIdx >= 0 ? rawHref.slice(0, hashIdx) : rawHref).split("?")[0];
+      if (!pathPart) continue;
+      const targetPath = resolvePath(scanDir, pathPart);
+      if (pathToChapter.has(targetPath) || extraPaths.has(targetPath)) continue;
+      extraPaths.add(targetPath);
+      if (!/\.(x?html?|xml)$/i.test(targetPath)) continue;
+      const extraBytes = readEntry(targetPath);
+      if (!extraBytes) continue;
+      const extraHtml = extractBodyHtml(decodeText(extraBytes));
+      if (!extraHtml.trim()) continue;
+      rawBodies.push(extraHtml);
+      chapterPaths.push(targetPath);
+      pathToChapter.set(targetPath, rawBodies.length - 1);
+    }
+    scanIndex++;
+  }
+
   const rawDocs = rawBodies.map((html) => {
     const div = document.createElement("div");
     div.innerHTML = html;
     return div;
   });
+  // 兼容旧式 HTML 命名锚点 <a name="...">
+  for (const doc of rawDocs) {
+    for (const el of Array.from(doc.querySelectorAll<HTMLElement>("[name]"))) {
+      if (!el.id && el.getAttribute("name")) el.id = el.getAttribute("name")!;
+    }
+  }
   const findById = (root: ParentNode, id: string): HTMLElement | null => {
     if (!id) return null;
-    for (const el of Array.from(root.querySelectorAll<HTMLElement>("[id]"))) {
-      if (el.id === id) return el;
+    for (const el of Array.from(root.querySelectorAll<HTMLElement>("[id],[name]"))) {
+      if (el.id === id || el.getAttribute("name") === id) return el;
     }
     return null;
   };
   const looksLikeFootnoteTarget = (el: Element): boolean => {
     const type = `${el.getAttribute("epub:type") ?? ""} ${el.getAttribute("role") ?? ""}`.toLowerCase();
-    if (/footnote|endnote|rearnote|doc-footnote|doc-endnote|doc-noteref|note-ref/.test(type)) return true;
+    if (/footnote|endnote|rearnote|doc-footnote|doc-endnote|doc-noteref|note-ref|noteref/.test(type)) {
+      return true;
+    }
     const clsId = `${el.getAttribute("class") ?? ""} ${el.id ?? ""}`.toLowerCase();
-    return /(^|[\s_-])(footnote|endnote|rearnote|fn|note|footnote-body|endnote-body)([\s_-]*\d+)?($|[\s_-])/.test(
+    if (/footnote|endnote|rearnote|_ftn|ftnref|fnref/.test(clsId)) return true;
+    return /(^|[\s_-])(fn|ftn|note|notes|endnote|footnote|n)([\s_-]*\d+[a-z]?)?($|[\s_-])/.test(
       clsId,
     );
   };
   const isFootnoteRef = (a: Element, target: HTMLElement | null): boolean => {
     const type = `${a.getAttribute("epub:type") ?? ""} ${a.getAttribute("role") ?? ""}`.toLowerCase();
     const clsId = `${a.getAttribute("class") ?? ""} ${a.id ?? ""}`.toLowerCase();
-    if (/noteref|doc-noteref|footnote-ref|footnote-link|fnref|note-ref/.test(type)) return true;
-    if (/noteref|footnote-ref|footnote-link|fnref|note-ref/.test(clsId)) return true;
-    if (!target || !looksLikeFootnoteTarget(target)) return false;
+    if (/noteref|doc-noteref|fnref|ftnref|_ftnref|note-ref|footnote-ref|footnote-link/.test(type)) {
+      return true;
+    }
+    if (/noteref|fnref|ftnref|_ftnref|note-ref|footnote-ref|footnote-link|msofootnotereference/.test(clsId)) {
+      return true;
+    }
+    if (!target) return false;
     const text = (a.textContent ?? "").replace(/\s+/g, "");
     const inSup = !!a.closest("sup") || !!a.querySelector("sup");
-    return inSup || text.length <= 8;
+    const numericLabel =
+      text.length > 0 &&
+      text.length <= 8 &&
+      /^[\d*†‡§¶#\[\]()（）.,，、\-]+$/.test(text);
+    const footnoteClass = /footnote|endnote|rearnote|note/.test(type + " " + clsId);
+    if (footnoteClass && (inSup || text.length <= 8)) return true;
+    const targetTextLen = (target.textContent ?? "").trim().length;
+    if ((inSup || numericLabel) && !/^h[1-6]$/i.test(target.tagName) && targetTextLen <= 500) {
+      return true;
+    }
+    if (looksLikeFootnoteTarget(target) && (inSup || text.length <= 8)) return true;
+    return false;
   };
   const isBacklinkAnchor = (a: Element): boolean => {
     const type = `${a.getAttribute("epub:type") ?? ""} ${a.getAttribute("role") ?? ""} ${a.getAttribute("class") ?? ""}`.toLowerCase();
@@ -327,8 +390,8 @@ export async function parseEpub(data: Uint8Array, fallbackTitle: string): Promis
       if (internalChapter !== undefined && internalAnchor) {
         const target = findById(rawDocs[internalChapter], internalAnchor);
         if (target) {
-          const targetMarker = `${target.getAttribute("epub:type") ?? ""} ${target.getAttribute("role") ?? ""} ${target.getAttribute("class") ?? ""}`.toLowerCase();
-          if (/noteref|footnote-ref|fnref/.test(targetMarker)) backlink = true;
+          const targetMarker = `${target.getAttribute("epub:type") ?? ""} ${target.getAttribute("role") ?? ""} ${target.getAttribute("class") ?? ""} ${target.id ?? ""}`.toLowerCase();
+          if (/noteref|footnote-ref|fnref|_ftnref|ftnref/.test(targetMarker)) backlink = true;
           footnote = isFootnoteRef(a, target);
         }
       }
@@ -411,7 +474,10 @@ export async function parseEpub(data: Uint8Array, fallbackTitle: string): Promis
       }
     }
 
-    chapters.push({ html: container.innerHTML });
+    chapters.push({
+      html: container.innerHTML,
+      ...(ci >= baseChapterCount ? { hidden: true } : {}),
+    });
   }
 
   // ---------- 解析目录（EPUB3 nav 或 EPUB2 NCX） ----------
