@@ -103,7 +103,9 @@ function resolvePath(baseDir: string, href: string): string {
   } catch {
     // 保留原样
   }
-  const parts = (baseDir ? baseDir.split("/") : []).concat(decoded.split("/"));
+  const absolute = decoded.startsWith("/");
+  const baseParts = absolute || !baseDir ? [] : baseDir.split("/");
+  const parts = baseParts.concat(decoded.split("/"));
   const out: string[] = [];
   for (const part of parts) {
     if (!part || part === ".") continue;
@@ -151,11 +153,16 @@ function mimeForPath(path: string): string {
   const map: Record<string, string> = {
     jpg: "image/jpeg",
     jpeg: "image/jpeg",
+    jfif: "image/jpeg",
     png: "image/png",
     gif: "image/gif",
     svg: "image/svg+xml",
     webp: "image/webp",
     bmp: "image/bmp",
+    avif: "image/avif",
+    ico: "image/x-icon",
+    tif: "image/tiff",
+    tiff: "image/tiff",
   };
   return map[ext] ?? "application/octet-stream";
 }
@@ -259,22 +266,52 @@ export async function parseEpub(data: Uint8Array, fallbackTitle: string): Promis
     container.innerHTML = sanitized;
 
     const chapterDir = dirname(chapterPath);
-    for (const img of Array.from(container.querySelectorAll("img"))) {
-      const src = img.getAttribute("src");
-      if (!src || /^(data:|https?:|blob:)/i.test(src)) continue;
+    const toBlobUrl = (rawSrc: string): string | null => {
+      const src = rawSrc.trim();
+      if (!src || /^(data:|https?:|blob:)/i.test(src)) return src || null;
       const imgPath = resolvePath(chapterDir, src);
       const imgBytes = readEntry(imgPath);
-      if (!imgBytes) {
-        img.remove();
-        continue;
-      }
+      if (!imgBytes) return null;
       const copy = new Uint8Array(imgBytes.length);
       copy.set(imgBytes);
       const url = URL.createObjectURL(new Blob([copy], { type: mimeForPath(imgPath) }));
       blobUrls.push(url);
-      img.setAttribute("src", url);
-      img.removeAttribute("width");
-      img.removeAttribute("height");
+      return url;
+    };
+    for (const img of Array.from(container.querySelectorAll("img"))) {
+      const src = img.getAttribute("src");
+      if (!src) continue;
+      const url = toBlobUrl(src);
+      if (!url) {
+        img.remove();
+        continue;
+      }
+      if (url !== src.trim()) {
+        img.setAttribute("src", url);
+        img.removeAttribute("srcset");
+        img.removeAttribute("width");
+        img.removeAttribute("height");
+      }
+    }
+    // 封面等页面常使用 SVG <image xlink:href> 引用图片，也需要替换为 Blob URL
+    const xlinkNs = "http://www.w3.org/1999/xlink";
+    for (const image of Array.from(container.querySelectorAll("image"))) {
+      const href =
+        image.getAttribute("href") ??
+        image.getAttributeNS(xlinkNs, "href") ??
+        image.getAttribute("xlink:href");
+      if (!href) continue;
+      const url = toBlobUrl(href);
+      if (!url) {
+        image.remove();
+        continue;
+      }
+      if (url !== href.trim()) {
+        image.setAttribute("href", url);
+        if (image.hasAttributeNS(xlinkNs, "href") || image.hasAttribute("xlink:href")) {
+          image.setAttributeNS(xlinkNs, "xlink:href", url);
+        }
+      }
     }
 
     // 移除链接跳转，避免 WebView 离开应用

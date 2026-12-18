@@ -19,7 +19,6 @@ import {
   baseName,
   createNoteFile,
   deleteAppNote,
-  getNotesDir,
   listAppNotes,
   loadAnnotations,
   loadAppNote,
@@ -100,6 +99,8 @@ interface EpubTab extends TabBase {
   blobUrls: string[];
   doc: AnnotationDoc;
   notesText: string;
+  /** 阅读进度（滚动比例 0–1），切换标签或重启后恢复 */
+  progressRatio: number;
 }
 
 interface EpubSelection {
@@ -481,9 +482,11 @@ document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
   <div id="toc-popover" class="toc-popover" hidden>
     <div class="toc-header">
       <span class="toc-title" data-i18n="toc.title">目录</span>
+      <input id="toc-search" class="toc-search" type="search" autocomplete="off" data-i18n-placeholder="toc.searchPlaceholder" placeholder="搜索目录…" />
       <button id="toc-close" class="toc-close" data-i18n-title="common.close" title="关闭">×</button>
     </div>
     <div id="toc-list" class="toc-list"></div>
+    <div id="toc-nomatch" class="toc-empty" hidden></div>
   </div>
 
   <div id="about-overlay" class="about-overlay" hidden>
@@ -500,7 +503,6 @@ document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
         <p data-i18n="about.desc1">PDF 阅读与笔记软件：支持文字选择高亮与批注、区域批注、边距裁切与按文字自动裁切、左右/上下分屏批注与笔记、Markdown 实时预览与多文档标签。</p>
         <p data-i18n="about.desc2">支持 EPUB 电子书阅读：可调整字体、字号、1–2 倍行间距与页边距，并提供与 PDF 相同的批注与笔记面板。</p>
         <p class="about-autosave" data-i18n="about.autosave">一切笔记都是自动保存</p>
-        <p class="about-storage"><span data-i18n="about.storagePrefix">新建 Markdown 笔记保存路径：</span><code id="about-notes-path">用户文档文件夹\\pdf-note\\notes\\</code></p>
         <p class="about-author" data-i18n="about.author">作者邮箱：854982774@qq.com</p>
         <div class="about-support">
           <div class="about-support-title" data-i18n="about.supportTitle">扫码支持作者</div>
@@ -738,6 +740,109 @@ function activeEpubTab(): EpubTab | undefined {
   const tab = activeTab();
   return tab?.kind === "epub" ? tab : undefined;
 }
+
+/* ---------------- EPUB 阅读进度 ---------------- */
+
+const EPUB_PROGRESS_KEY_PREFIX = "pdfnote:epubProgress:";
+let epubRestoreTabId: string | null = null;
+let epubRestoreRatio = 0;
+let epubRestoreTimer = 0;
+let epubProgressPersistTimer = 0;
+
+function readStoredEpubProgress(path: string): number {
+  try {
+    const raw = localStorage.getItem(`${EPUB_PROGRESS_KEY_PREFIX}${path}`);
+    if (raw === null) return 0;
+    const value = Number(raw);
+    return Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function persistEpubProgress(tab: EpubTab): void {
+  try {
+    localStorage.setItem(`${EPUB_PROGRESS_KEY_PREFIX}${tab.path}`, String(tab.progressRatio));
+  } catch {
+    // 忽略存储失败
+  }
+}
+
+function scheduleEpubProgressPersist(tab: EpubTab): void {
+  window.clearTimeout(epubProgressPersistTimer);
+  epubProgressPersistTimer = window.setTimeout(() => persistEpubProgress(tab), 250);
+}
+
+function currentEpubScrollRatio(): number {
+  const reader = $("epub-reader");
+  const max = reader.scrollHeight - reader.clientHeight;
+  return max > 0 ? Math.min(1, Math.max(0, reader.scrollTop / max)) : 0;
+}
+
+function applyEpubScrollRatio(ratio: number): void {
+  const reader = $("epub-reader");
+  const max = Math.max(0, reader.scrollHeight - reader.clientHeight);
+  reader.scrollTop = Math.max(0, ratio) * max;
+}
+
+/** 保存当前显示的 EPUB 标签阅读进度（滚动比例） */
+function captureEpubProgress(tab: EpubTab, persist = true): void {
+  if (renderedEpubTabId !== tab.id) return;
+  tab.progressRatio = currentEpubScrollRatio();
+  if (persist) persistEpubProgress(tab);
+}
+
+/**
+ * 按比例恢复 EPUB 滚动位置。
+ * 图片异步加载会改变内容总高度，因此保留恢复状态直到用户主动操作，
+ * 期间图片加载完成后继续按比例修正滚动位置。
+ */
+function beginEpubScrollRestore(tab: EpubTab): void {
+  const ratio = Math.min(1, Math.max(0, tab.progressRatio));
+  tab.progressRatio = ratio;
+  epubRestoreTabId = tab.id;
+  epubRestoreRatio = ratio;
+  applyEpubScrollRatio(ratio);
+  window.clearTimeout(epubRestoreTimer);
+  epubRestoreTimer = window.setTimeout(() => {
+    if (epubRestoreTabId === tab.id && activeTabId === tab.id) {
+      applyEpubScrollRatio(epubRestoreRatio);
+    }
+  }, 120);
+}
+
+$("epub-reader").addEventListener(
+  "scroll",
+  () => {
+    const tab = activeEpubTab();
+    if (!tab || renderedEpubTabId !== tab.id) return;
+    tab.progressRatio = currentEpubScrollRatio();
+    scheduleEpubProgressPersist(tab);
+  },
+  { passive: true },
+);
+$("epub-reader").addEventListener(
+  "load",
+  () => {
+    if (!epubRestoreTabId || activeTabId !== epubRestoreTabId) return;
+    applyEpubScrollRatio(epubRestoreRatio);
+  },
+  true,
+);
+for (const ev of ["wheel", "touchstart", "pointerdown", "mousedown", "keydown"]) {
+  $("epub-reader").addEventListener(
+    ev,
+    () => {
+      epubRestoreTabId = null;
+    },
+    { passive: true },
+  );
+}
+window.addEventListener("pagehide", () => {
+  const tab = activeEpubTab();
+  if (!tab) return;
+  captureEpubProgress(tab, true);
+});
 
 function getMargins(page: number): Margins {
   return doc.crop.pages[String(page)] ?? doc.crop.default;
@@ -1710,14 +1815,14 @@ function applyEpubHighlights(content: HTMLElement): void {
 }
 
 function renderEpubContent(tab: EpubTab, preserveScroll: boolean): void {
-  const reader = $("epub-reader");
   const content = $("epub-content");
-  const scrollTop = preserveScroll ? reader.scrollTop : 0;
+  const ratio = preserveScroll ? currentEpubScrollRatio() : tab.progressRatio;
+  tab.progressRatio = Math.min(1, Math.max(0, ratio));
   content.innerHTML = tab.chapters
     .map((ch, index) => `<section class="epub-chapter" data-index="${index}">${ch.html}</section>`)
     .join("");
   applyEpubHighlights(content);
-  reader.scrollTop = scrollTop;
+  beginEpubScrollRestore(tab);
 }
 
 function setEpubPanelTab(tab: "annotations" | "notes"): void {
@@ -1937,11 +2042,12 @@ function showEpubTab(tab: EpubTab): void {
   $("epub-header-title").title = tab.path;
   setTool("select");
   setInteractionMode("text");
+  applyEpubSettings(false);
   if (renderedEpubTabId !== tab.id) {
+    epubRestoreTabId = null;
     renderEpubContent(tab, false);
     renderedEpubTabId = tab.id;
   }
-  applyEpubSettings(false);
   loadEpubNotesIntoUI();
   renderEpubAnnotationList();
   setEpubPanelTab("annotations");
@@ -1957,6 +2063,10 @@ async function activateTab(id: string | null): Promise<void> {
   await flushActiveSaves();
   const prev = activeTab();
   if (prev?.kind === "pdf" || prev?.kind === "epub") prev.notesText = notesText;
+  if (prev?.kind === "epub") {
+    captureEpubProgress(prev, true);
+    epubRestoreTabId = null;
+  }
   activeTabId = id;
   epubSelection = null;
   closeTocPopover();
@@ -2000,6 +2110,8 @@ async function closeTab(id: string): Promise<void> {
 
   if (tab.kind === "epub") {
     if (renderedEpubTabId === tab.id) {
+      captureEpubProgress(tab, true);
+      epubRestoreTabId = null;
       renderedEpubTabId = null;
       $("epub-content").innerHTML = "";
     }
@@ -2184,6 +2296,7 @@ async function restoreOpenTabs(): Promise<void> {
           blobUrls: book.blobUrls,
           doc: normalizeDoc(parsed, baseName(entry.path)),
           notesText: notes,
+          progressRatio: readStoredEpubProgress(entry.path),
         };
         tabs.push(tab);
         if (entry.active) activeToRestore = tab;
@@ -2329,6 +2442,7 @@ async function openEpubFromPath(path: string): Promise<void> {
       blobUrls: book.blobUrls,
       doc: normalizeDoc(parsed, baseName(path)),
       notesText: notes,
+      progressRatio: readStoredEpubProgress(path),
     };
     tabs.push(tab);
     await activateTab(tab.id);
@@ -3593,6 +3707,25 @@ function scrollEpubToTocEntry(entry: EpubTocItem): void {
   target.scrollIntoView({ block: "start", behavior: "smooth" });
 }
 
+const tocSearchInput = $<HTMLInputElement>("toc-search");
+
+/** 按搜索框内容过滤目录条目 */
+function filterTocList(): void {
+  const query = tocSearchInput.value.trim().toLowerCase();
+  const items = Array.from($("toc-list").querySelectorAll<HTMLElement>(".toc-item"));
+  let visible = 0;
+  for (const item of items) {
+    const match = !query || (item.textContent ?? "").toLowerCase().includes(query);
+    item.hidden = !match;
+    if (match) visible++;
+  }
+  const noMatch = $("toc-nomatch");
+  noMatch.textContent = t("toc.searchEmpty");
+  noMatch.hidden = !(items.length > 0 && query.length > 0 && visible === 0);
+}
+
+tocSearchInput.addEventListener("input", filterTocList);
+
 async function openTocPopover(): Promise<void> {
   const pdfTab = activePdfTab();
   const epubTab = activeEpubTab();
@@ -3601,6 +3734,7 @@ async function openTocPopover(): Promise<void> {
   const titleEl = document.querySelector<HTMLElement>(".toc-title");
   const list = $("toc-list");
   list.innerHTML = "";
+  tocSearchInput.value = "";
   if (pdfTab) {
     if (titleEl) titleEl.textContent = t("toc.pdfTitle");
     const entries = await viewer.getOutline();
@@ -3646,6 +3780,7 @@ async function openTocPopover(): Promise<void> {
   }
   $("toc-popover").hidden = false;
   $("toc-list").scrollTop = 0;
+  filterTocList();
 }
 
 $("btn-toc").addEventListener("click", () => {
@@ -3747,19 +3882,8 @@ $("confirm-overlay").addEventListener("mousedown", (e) => {
 function closeAbout(): void {
   $("about-overlay").hidden = true;
 }
-function refreshAboutNotesPath(): void {
-  void getNotesDir()
-    .then((dir) => {
-      const el = document.getElementById("about-notes-path");
-      if (el && dir) el.textContent = dir;
-    })
-    .catch(() => {
-      // 保留默认说明文字
-    });
-}
 $("btn-about").addEventListener("click", () => {
   $("about-overlay").hidden = false;
-  refreshAboutNotesPath();
 });
 $("about-close").addEventListener("click", closeAbout);
 $("about-close-x").addEventListener("click", closeAbout);
@@ -4472,7 +4596,6 @@ function applyLanguage(): void {
       $("epub-header-title").title = active.path;
     }
   }
-  if (!$("about-overlay").hidden) refreshAboutNotesPath();
   if (!searchPanel.hidden) {
     updateSearchScope();
     if (searchInput.value.trim()) void runSearch();
