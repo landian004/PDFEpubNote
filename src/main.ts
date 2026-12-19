@@ -883,6 +883,7 @@ const sidePanel = $<HTMLElement>("side-panel");
 const cropPopover = $<HTMLDivElement>("crop-popover");
 const contextMenu = $<HTMLDivElement>("context-menu");
 const annHoverTip = $<HTMLDivElement>("ann-hover-tip");
+let hoverTipAnnotationId: string | null = null;
 const toolColorInput = $<HTMLInputElement>("tool-color");
 const textColorCandidates = $<HTMLSpanElement>("text-color-candidates");
 const colorEditorPopover = $<HTMLDivElement>("color-editor-popover");
@@ -1705,7 +1706,6 @@ function renderAnnotationList(): void {
       e.preventDefault();
       e.stopPropagation();
       showContextMenu(e.clientX, e.clientY, [
-        { label: t("menu.jumpToAnnotation"), action: () => revealPdfAnnotation(ann.id) },
         { label: t("menu.copyAnnotation"), action: () => void copyAnnotationText(ann) },
         { label: t("menu.deleteAnnotation"), action: () => void confirmAndDeleteAnnotation(ann.id, "pdf") },
       ]);
@@ -2589,7 +2589,6 @@ function renderEpubAnnotationList(): void {
       e.preventDefault();
       e.stopPropagation();
       showContextMenu(e.clientX, e.clientY, [
-        { label: t("menu.jumpToAnnotation"), action: () => revealEpubAnnotation(ann.id) },
         { label: t("menu.copyAnnotation"), action: () => void copyAnnotationText(ann) },
         { label: t("menu.deleteAnnotation"), action: () => void confirmAndDeleteAnnotation(ann.id, "epub") },
       ]);
@@ -2868,6 +2867,12 @@ async function closeTab(id: string): Promise<void> {
     tabs.splice(idx, 1);
     renderTabs();
     updateStatusBar();
+  }
+}
+
+async function closeAllTabs(): Promise<void> {
+  while (tabs.length > 0) {
+    await closeTab(tabs[tabs.length - 1].id);
   }
 }
 
@@ -3180,6 +3185,18 @@ $("btn-new-note-empty").addEventListener("click", () => void createNewNoteInChos
 $("tab-add").addEventListener("click", () => {
   hideContextMenu();
   void activateTab(null);
+});
+$("tab-bar").addEventListener("contextmenu", (e) => {
+  const target = e.target as HTMLElement;
+  if (target.closest(".doc-tab") || target.closest("#tab-add")) return;
+  e.preventDefault();
+  if (tabs.length === 0) {
+    hideContextMenu();
+    return;
+  }
+  showContextMenu(e.clientX, e.clientY, [
+    { label: t("menu.closeAllTabs"), action: () => void closeAllTabs() },
+  ]);
 });
 
 noteTabEditor.addEventListener("input", () => {
@@ -3635,6 +3652,11 @@ function showAnnotationHoverTip(ann: Annotation, clientX: number, clientY: numbe
     hideAnnotationHoverTip();
     return;
   }
+  if (hoverTipAnnotationId === ann.id && !annHoverTip.hidden) {
+    if (annHoverTip.textContent !== ann.text) annHoverTip.textContent = ann.text;
+    return;
+  }
+  hoverTipAnnotationId = ann.id;
   if (annHoverTip.textContent !== ann.text) annHoverTip.textContent = ann.text;
   annHoverTip.hidden = false;
   const rect = annHoverTip.getBoundingClientRect();
@@ -3651,6 +3673,7 @@ function showAnnotationHoverTip(ann: Annotation, clientX: number, clientY: numbe
 }
 
 function hideAnnotationHoverTip(): void {
+  hoverTipAnnotationId = null;
   if (!annHoverTip.hidden) annHoverTip.hidden = true;
 }
 

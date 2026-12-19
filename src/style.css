@@ -889,15 +889,16 @@ body.resizing .note-tab-splitter {
   z-index: 400;
   max-width: 320px;
   padding: 6px 10px;
+  border: 1px solid #d5dce5;
   border-radius: 6px;
-  background: rgba(15, 23, 42, 0.92);
-  color: #ffffff;
+  background: #ffffff;
+  color: #111827;
   font-size: 12px;
   line-height: 1.55;
   white-space: pre-wrap;
   word-break: break-word;
   pointer-events: none;
-  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.28);
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.18);
 }
 
 .ann-hover-tip[hidden] {
@@ -3274,7 +3275,11 @@ html[data-theme] .md-editor-area > textarea::selection {
   color: inherit;
 }
 
-html[data-theme="eye"] .md-editor-area > textarea::selection,
+html[data-theme="eye"] .md-editor-area > textarea::selection {
+  background: #ffc0cb;
+  color: inherit;
+}
+
 html[data-theme="eye"] .markdown-body::selection {
   background: Highlight;
   color: HighlightText;

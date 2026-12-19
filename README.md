@@ -1,6 +1,6 @@
 # PDFEpubNote
 
-PDFEpubNote 是一款本地 PDF / EPUB 阅读与笔记软件，支持 **Windows / Linux / macOS**，版本 **1.1.4**。
+PDFEpubNote 是一款本地 PDF / EPUB 阅读与笔记软件，支持 **Windows / Linux / macOS**，版本 **1.1.5**。
 
 它将“阅读、批注、记笔记”放在同一个窗口里：左侧阅读文档，右侧分屏显示批注与 Markdown 笔记；批注和笔记以侧车文件保存在原文档旁，**绝不修改原始 PDF / EPUB 文件**。界面支持中文 / English 随时切换。
 
@@ -11,7 +11,7 @@ PDFEpubNote 是一款本地 PDF / EPUB 阅读与笔记软件，支持 **Windows 
 - 基于 PDFium 原生渲染（Windows 内嵌 `pdfium.dll`，Linux / macOS 随安装包分发 PDFium 动态库，无需单独安装），支持缩放、适应宽度、翻页、高分屏（HiDPI）高清渲染。
 - 文本选择模式下拖选文字，右键或工具栏可高亮、下划线、添加批注、复制所选文本；点击高亮 / 下划线按钮进入文本选择模式，选中文字后自动生成对应批注。
 - 高亮与下划线各有 3 个候选颜色，均可自定义并持久化保存。
-- 支持矩形、画笔（自由绘制）等区域批注，可调整批注颜色；点击页面空白处可取消选中批注；鼠标悬停在有批注文字的批注上会显示批注文字。
+- 支持矩形、画笔（自由绘制）等区域批注，可调整批注颜色；点击页面空白处可取消选中批注；鼠标悬停在有批注文字的批注上时，会在鼠标首次指向的位置显示白底黑字的批注文字弹窗，弹窗固定不随鼠标移动，离开批注后隐藏。
 - 浏览模式下可手型拖拽页面，不触发文字选择。
 - 批注列表可编辑说明文字，标题栏右键可复制 / 删除批注，支持全部展开 / 折叠与删除确认开关；页面上的批注也可右键复制 / 删除。
 
@@ -42,13 +42,13 @@ PDFEpubNote 是一款本地 PDF / EPUB 阅读与笔记软件，支持 **Windows 
 ### 分屏与多文档
 
 - 支持左右分屏与上下分屏，可交换文档与批注 / 笔记面板的位置，支持拖拽调整面板宽高。
-- 多文档标签：可同时打开多个 PDF、EPUB 和 Markdown 笔记；右键标签可关闭，`+` 按钮可打开新文件或新建 Markdown 笔记。
+- 多文档标签：可同时打开多个 PDF、EPUB 和 Markdown 笔记；右键标签可关闭，选项卡栏空白处右键可“关闭所有选项卡”，`+` 按钮可打开新文件或新建 Markdown 笔记。
 - 空白页提供最近打开历史记录（最多 20 条），右键可移除条目。
 - 底部状态栏：居中页码导航、目录按钮（PDF 书签 / EPUB 目录）、隐藏 / 显示顶部工具栏、隐藏 / 显示 EPUB 页面工具栏。
 
 ### 主题与保存路径
 
-- 设置面板提供“默认 / 绿豆沙护眼 / 深色”三种界面与文档主题，自动记忆选择；绿豆沙与深色主题同时作用于 PDF 页面、EPUB 正文与 Markdown 编辑 / 预览区；绿豆沙主题下 Markdown 编辑框与预览框的选中文本高亮色保持一致。
+- 设置面板提供“默认 / 绿豆沙护眼 / 深色”三种界面与文档主题，自动记忆选择；绿豆沙与深色主题同时作用于 PDF 页面、EPUB 正文与 Markdown 编辑 / 预览区；绿豆沙主题下 Markdown 编辑框选中文本使用浅粉红色高亮。
 - 支持为批注 JSON（`.annotations.json`）与侧栏笔记 Markdown（`.notes.md`）分别设置自定义保存目录；留空时仍保存在原文档旁。
 
 ### 搜索、语言与关于
@@ -78,7 +78,7 @@ PDFEpubNote 是一款本地 PDF / EPUB 阅读与笔记软件，支持 **Windows 
 
 ### Windows（x64）
 
-发行包（`release/PDFEpubNote-v1.1.4-win-x64` 或 `release/PDFEpubNote-v1.1.4-win-x64.zip`）包含：
+发行包（`release/PDFEpubNote-v1.1.5-win-x64` 或 `release/PDFEpubNote-v1.1.5-win-x64.zip`）包含：
 
 | 文件 | 说明 |
 | --- | --- |
@@ -99,11 +99,11 @@ PDFEpubNote 是一款本地 PDF / EPUB 阅读与笔记软件，支持 **Windows 
 
 ### Linux（x64 `.deb`）
 
-安装包路径：`release/linux-x64/PDFEpubNote_1.1.4_amd64.deb`
+安装包路径：`release/linux-x64/PDFEpubNote_1.1.5_amd64.deb`
 
 ```bash
 # Debian / Ubuntu 等使用 apt 的发行版
-sudo apt install ./PDFEpubNote_1.1.4_amd64.deb
+sudo apt install ./PDFEpubNote_1.1.5_amd64.deb
 ```
 
 安装完成后可在应用菜单中找到 **PDFEpubNote**，或直接运行 `PDFEpubNote`。安装包已内置 `libpdfium.so`（位于 `/usr/lib/PDFEpubNote/vendor/linux-x64/`），无需额外安装 PDFium。
@@ -116,7 +116,7 @@ sudo apt install libwebkit2gtk-4.1-0 libgtk-3-0
 
 ### macOS（Apple Silicon `.dmg`）
 
-安装包路径：`release/macos-arm64/PDFEpubNote_1.1.4_aarch64.dmg`
+安装包路径：`release/macos-arm64/PDFEpubNote_1.1.5_aarch64.dmg`
 
 1. 打开 `.dmg`，将 `PDFEpubNote.app` 拖入“应用程序”文件夹。
 2. 首次打开时，由于安装包尚未进行 Apple 开发者签名与公证，系统可能提示“无法验证开发者”或“已损坏”：
@@ -246,8 +246,8 @@ npm run tauri build -- --target aarch64-apple-darwin --bundles dmg --config src-
 
 仓库内置工作流 `.github/workflows/build-desktop.yml`，可在 GitHub Actions 页面手动触发（`workflow_dispatch`），推送 `main` 分支相关源码变更时也会自动运行。构建完成后可在该次运行的 Artifacts 中下载：
 
-- `PDFEpubNote-linux-x64-deb`（内含 `PDFEpubNote_1.1.4_amd64.deb`）
-- `PDFEpubNote-macos-apple-silicon-dmg`（内含 `PDFEpubNote_1.1.4_aarch64.dmg`）
+- `PDFEpubNote-linux-x64-deb`（内含 `PDFEpubNote_1.1.5_amd64.deb`）
+- `PDFEpubNote-macos-apple-silicon-dmg`（内含 `PDFEpubNote_1.1.5_aarch64.dmg`）
 
 ## 已知限制与注意事项
 
