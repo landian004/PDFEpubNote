@@ -18,12 +18,15 @@ import {
   baseName,
   createNoteFile,
   deleteAppNote,
+  getAnnotationSaveDir,
+  getNotesSaveDir,
   listAppNotes,
   loadAnnotations,
   loadAppNote,
   loadNotes,
   openExternalUrl,
   pathExists,
+  pickDirectory,
   pickEpub,
   pickMarkdownFile,
   pickNewNotePath,
@@ -33,6 +36,8 @@ import {
   saveAnnotations,
   saveAppNote,
   saveNotes,
+  setAnnotationSaveDir,
+  setNotesSaveDir,
   startupPdf,
   writeTextFile,
 } from "./backend";
@@ -518,6 +523,39 @@ document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
           <div class="settings-options" id="startup-mode-group">
             <button class="btn settings-option" data-startup-mode="empty" type="button" data-i18n="settings.startupEmpty">启动为空会话</button>
             <button class="btn settings-option" data-startup-mode="restore" type="button" data-i18n="settings.startupRestore">重新加载上次文档</button>
+          </div>
+        </div>
+        <div class="settings-row settings-row-column">
+          <div class="settings-row-label">
+            <span class="settings-label" data-i18n="settings.theme">界面与文档主题</span>
+            <span class="settings-hint" data-i18n="settings.themeHint">选择界面与文档的配色方案：默认、绿豆沙护眼或深色。</span>
+          </div>
+          <div class="settings-options" id="theme-option-group">
+            <button class="btn settings-option theme-option" data-theme-option="light" type="button" data-i18n="settings.themeLight">默认</button>
+            <button class="btn settings-option theme-option" data-theme-option="eye" type="button" data-i18n="settings.themeEye">绿豆沙护眼</button>
+            <button class="btn settings-option theme-option" data-theme-option="dark" type="button" data-i18n="settings.themeDark">深色</button>
+          </div>
+        </div>
+        <div class="settings-row settings-row-column">
+          <div class="settings-row-label">
+            <span class="settings-label" data-i18n="settings.annotationDir">批注 JSON 保存路径</span>
+            <span class="settings-hint" data-i18n="settings.annotationDirHint">自定义批注文件（.annotations.json）的保存目录；留空则保存在原文档旁。</span>
+          </div>
+          <div class="settings-path-row">
+            <div class="settings-path" id="settings-annotation-dir"></div>
+            <button id="btn-pick-annotation-dir" class="btn" type="button" data-i18n="settings.chooseDir">选择目录</button>
+            <button id="btn-reset-annotation-dir" class="btn" type="button" data-i18n="settings.resetDir">恢复默认</button>
+          </div>
+        </div>
+        <div class="settings-row settings-row-column">
+          <div class="settings-row-label">
+            <span class="settings-label" data-i18n="settings.notesDir">笔记 Markdown 保存路径</span>
+            <span class="settings-hint" data-i18n="settings.notesDirHint">自定义侧栏笔记文件（.notes.md）的保存目录；留空则保存在原文档旁。</span>
+          </div>
+          <div class="settings-path-row">
+            <div class="settings-path" id="settings-notes-dir"></div>
+            <button id="btn-pick-notes-dir" class="btn" type="button" data-i18n="settings.chooseDir">选择目录</button>
+            <button id="btn-reset-notes-dir" class="btn" type="button" data-i18n="settings.resetDir">恢复默认</button>
           </div>
         </div>
         <div class="settings-row">
@@ -4332,11 +4370,102 @@ for (const btn of document.querySelectorAll<HTMLButtonElement>("[data-startup-mo
 }
 applyStartupModeButtons();
 
+/* ---------------- 界面与文档主题 ---------------- */
+
+type ThemeName = "light" | "eye" | "dark";
+const THEME_KEY = "pdfnote:theme";
+
+function getTheme(): ThemeName {
+  try {
+    const value = localStorage.getItem(THEME_KEY);
+    return value === "eye" || value === "dark" ? value : "light";
+  } catch {
+    return "light";
+  }
+}
+
+function applyTheme(theme: ThemeName = getTheme()): void {
+  if (theme === "light") delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = theme;
+  for (const btn of document.querySelectorAll<HTMLButtonElement>("[data-theme-option]")) {
+    const active = btn.dataset.themeOption === theme;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-pressed", active ? "true" : "false");
+  }
+}
+
+function setTheme(theme: ThemeName): void {
+  try {
+    localStorage.setItem(THEME_KEY, theme);
+  } catch {
+    // 忽略存储失败
+  }
+  applyTheme(theme);
+}
+
+for (const btn of document.querySelectorAll<HTMLButtonElement>("[data-theme-option]")) {
+  btn.addEventListener("click", () => {
+    const value = btn.dataset.themeOption;
+    setTheme(value === "eye" || value === "dark" ? value : "light");
+  });
+}
+applyTheme();
+
+/* ---------------- 批注 / 笔记保存路径设置 ---------------- */
+
+const annotationDirValue = $<HTMLDivElement>("settings-annotation-dir");
+const notesDirValue = $<HTMLDivElement>("settings-notes-dir");
+
+function renderSaveDirSettings(): void {
+  const annotationDir = getAnnotationSaveDir();
+  annotationDirValue.textContent = annotationDir || t("settings.dirDefault");
+  annotationDirValue.title = annotationDir || t("settings.dirDefault");
+  annotationDirValue.classList.toggle("is-default", !annotationDir);
+
+  const notesDir = getNotesSaveDir();
+  notesDirValue.textContent = notesDir || t("settings.dirDefault");
+  notesDirValue.title = notesDir || t("settings.dirDefault");
+  notesDirValue.classList.toggle("is-default", !notesDir);
+}
+
+async function chooseSaveDir(kind: "annotation" | "notes"): Promise<void> {
+  try {
+    const dir = await pickDirectory();
+    if (!dir) return;
+    if (kind === "annotation") {
+      setAnnotationSaveDir(dir);
+      toast(t("toast.annotationDirSet"));
+    } else {
+      setNotesSaveDir(dir);
+      toast(t("toast.notesDirSet"));
+    }
+    renderSaveDirSettings();
+  } catch (err) {
+    toast(t("toast.openDialogFailed", { err: String(err) }));
+  }
+}
+
+$("btn-pick-annotation-dir").addEventListener("click", () => void chooseSaveDir("annotation"));
+$("btn-reset-annotation-dir").addEventListener("click", () => {
+  setAnnotationSaveDir("");
+  renderSaveDirSettings();
+  toast(t("toast.annotationDirReset"));
+});
+$("btn-pick-notes-dir").addEventListener("click", () => void chooseSaveDir("notes"));
+$("btn-reset-notes-dir").addEventListener("click", () => {
+  setNotesSaveDir("");
+  renderSaveDirSettings();
+  toast(t("toast.notesDirReset"));
+});
+renderSaveDirSettings();
+
 const settingsOverlay = $("settings-overlay");
 
 function openSettings(): void {
   applyLanguageButton();
   applyStartupModeButtons();
+  applyTheme();
+  renderSaveDirSettings();
   settingsOverlay.hidden = false;
 }
 
@@ -5031,6 +5160,7 @@ function applyLanguage(): void {
   applyLanguageClass();
   applyLanguageButton();
   applyStartupModeButtons();
+  renderSaveDirSettings();
   applyPanelLayout();
   applyNoteOrder();
   applyNotePreviewVisibility();

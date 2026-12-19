@@ -100,6 +100,35 @@ fn sidecar_path(pdf_path: &str, suffix: &str) -> PathBuf {
     PathBuf::from(format!("{pdf_path}.{suffix}"))
 }
 
+/// 侧车文件目标路径：指定自定义目录时保存为 `<目录>/<原文件名>.<suffix>`，
+/// 否则保存为原文档旁的 `<pdf路径>.<suffix>`
+fn sidecar_target(pdf_path: &str, suffix: &str, save_dir: Option<&str>) -> PathBuf {
+    if let Some(dir) = save_dir.map(str::trim).filter(|d| !d.is_empty()) {
+        let file_name = PathBuf::from(pdf_path)
+            .file_name()
+            .map(|name| name.to_string_lossy().to_string())
+            .unwrap_or_else(|| "document".to_string());
+        return PathBuf::from(dir).join(format!("{file_name}.{suffix}"));
+    }
+    sidecar_path(pdf_path, suffix)
+}
+
+fn write_sidecar(
+    pdf_path: &str,
+    suffix: &str,
+    content: &str,
+    save_dir: Option<&str>,
+    fail_prefix: &str,
+) -> Result<(), String> {
+    let path = sidecar_target(pdf_path, suffix, save_dir);
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent).map_err(|e| format!("创建保存目录失败: {e}"))?;
+        }
+    }
+    fs::write(&path, content).map_err(|e| format!("{fail_prefix}: {e}"))
+}
+
 /// 读取 PDF 原始字节，供 pdf.js 回退渲染使用
 #[tauri::command]
 fn read_pdf(path: String) -> Result<Response, String> {
@@ -384,8 +413,8 @@ fn auto_crop(app: tauri::AppHandle, path: String, page: Option<u32>) -> Result<V
 
 /// 读取标注/裁切 JSON，不存在时返回 null
 #[tauri::command]
-fn load_annotations(pdf_path: String) -> Result<Option<String>, String> {
-    let path = sidecar_path(&pdf_path, "annotations.json");
+fn load_annotations(pdf_path: String, save_dir: Option<String>) -> Result<Option<String>, String> {
+    let path = sidecar_target(&pdf_path, "annotations.json", save_dir.as_deref());
     if !path.exists() {
         return Ok(None);
     }
@@ -396,15 +425,14 @@ fn load_annotations(pdf_path: String) -> Result<Option<String>, String> {
 
 /// 保存标注/裁切 JSON
 #[tauri::command]
-fn save_annotations(pdf_path: String, content: String) -> Result<(), String> {
-    let path = sidecar_path(&pdf_path, "annotations.json");
-    fs::write(&path, content).map_err(|e| format!("保存标注失败: {e}"))
+fn save_annotations(pdf_path: String, content: String, save_dir: Option<String>) -> Result<(), String> {
+    write_sidecar(&pdf_path, "annotations.json", &content, save_dir.as_deref(), "保存标注失败")
 }
 
 /// 读取笔记 Markdown，不存在时返回空字符串
 #[tauri::command]
-fn load_notes(pdf_path: String) -> Result<String, String> {
-    let path = sidecar_path(&pdf_path, "notes.md");
+fn load_notes(pdf_path: String, save_dir: Option<String>) -> Result<String, String> {
+    let path = sidecar_target(&pdf_path, "notes.md", save_dir.as_deref());
     if !path.exists() {
         return Ok(String::new());
     }
@@ -413,9 +441,8 @@ fn load_notes(pdf_path: String) -> Result<String, String> {
 
 /// 保存笔记 Markdown
 #[tauri::command]
-fn save_notes(pdf_path: String, content: String) -> Result<(), String> {
-    let path = sidecar_path(&pdf_path, "notes.md");
-    fs::write(&path, content).map_err(|e| format!("保存笔记失败: {e}"))
+fn save_notes(pdf_path: String, content: String, save_dir: Option<String>) -> Result<(), String> {
+    write_sidecar(&pdf_path, "notes.md", &content, save_dir.as_deref(), "保存笔记失败")
 }
 
 /// 读取任意文本文件（用于独立的 Markdown 笔记标签页）

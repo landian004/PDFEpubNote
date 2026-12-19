@@ -329,6 +329,34 @@ body.resizing-y {
   font-weight: 600;
 }
 
+.settings-path-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.settings-path {
+  flex: 1 1 220px;
+  min-width: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  user-select: text;
+}
+
+.settings-path.is-default {
+  color: var(--text-soft);
+  font-style: italic;
+}
+
 /* ---------------- 裁切弹层 ---------------- */
 
 .crop-wrap {
@@ -2793,4 +2821,495 @@ html.lang-zh .markdown-body.markdown-whitespace .ws-mark.ws-space {
 
 .toast[hidden] {
   display: none;
+}
+
+/* ================= 界面与文档主题：绿豆沙护眼 / 深色 ================= */
+
+html[data-theme="eye"] {
+  --bg: #e4efe1;
+  --panel-bg: #f5fbf2;
+  --border: #c8dcc1;
+  --text: #223428;
+  --text-soft: #5b7462;
+  --accent: #2f7d5b;
+  --accent-soft: #d6ecd8;
+  --accent-solid: #2f7d5b;
+  --surface: #f5fbf2;
+  --surface-2: #ebf4e7;
+  --input-bg: #fbfdf9;
+  --hover-bg: #e2f0de;
+  --btn-bg: #f8fcf6;
+  --btn-border: #bcd6b8;
+  --btn-border-hover: #9fc79c;
+  --muted: #7b9481;
+  --doc-bg: #c7edcc;
+  --doc-text: #26382a;
+  --doc-border: #a8d4ae;
+}
+
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #141a21;
+  --panel-bg: #1b222b;
+  --border: #2e3a46;
+  --text: #e3eaf1;
+  --text-soft: #98a6b4;
+  --accent: #6aa9ff;
+  --accent-soft: #1e3a5c;
+  --accent-solid: #2f6fd6;
+  --surface: #1b222b;
+  --surface-2: #202934;
+  --input-bg: #131920;
+  --hover-bg: #24303c;
+  --btn-bg: #232c37;
+  --btn-border: #3a4756;
+  --btn-border-hover: #4a5a6b;
+  --muted: #7d8b99;
+  --doc-bg: #1a2029;
+  --doc-text: #d6dee7;
+  --doc-border: #303c49;
+}
+
+html[data-theme] .toolbar,
+html[data-theme] .status-bar {
+  background: var(--surface);
+  border-color: var(--border);
+  color: var(--text-soft);
+}
+
+html[data-theme] .tab-bar,
+html[data-theme] .note-workspace-header,
+html[data-theme] .epub-header,
+html[data-theme] .notes-toolbar {
+  background: var(--surface-2);
+  border-color: var(--border);
+}
+
+html[data-theme] .btn,
+html[data-theme] .tab-add-btn,
+html[data-theme] .panel-layout-btn,
+html[data-theme] .color-input {
+  background: var(--btn-bg);
+  border-color: var(--btn-border);
+  color: var(--text);
+}
+
+html[data-theme] .btn:hover,
+html[data-theme] .tab-add-btn:hover,
+html[data-theme] .panel-layout-btn:hover {
+  background: var(--hover-bg);
+  border-color: var(--btn-border-hover);
+  color: var(--text);
+}
+
+html[data-theme] .btn:active {
+  background: var(--border);
+}
+
+html[data-theme] .btn.primary,
+html[data-theme] .btn.primary:hover,
+html[data-theme] .tool-btn.active,
+html[data-theme] .tool-btn.active:hover,
+html[data-theme] .mode-btn.active,
+html[data-theme] .mode-btn.active:hover {
+  background: var(--accent-solid);
+  border-color: var(--accent-solid);
+  color: #ffffff;
+}
+
+html[data-theme] .btn.active,
+html[data-theme] .settings-option.active,
+html[data-theme] .settings-option.active:hover,
+html[data-theme] .note-swap-btn.active,
+html[data-theme] .note-swap-btn.active:hover,
+html[data-theme] .note-preview-btn.active,
+html[data-theme] .note-preview-btn.active:hover,
+html[data-theme] .note-whitespace-btn.active,
+html[data-theme] .note-whitespace-btn.active:hover,
+html[data-theme] .note-line-numbers-btn.active,
+html[data-theme] .note-line-numbers-btn.active:hover,
+html[data-theme] .note-cursor-line-btn.active,
+html[data-theme] .note-cursor-line-btn.active:hover {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+html[data-theme] .btn.danger,
+html[data-theme] .btn.danger:hover {
+  background: #dc2626;
+  border-color: #dc2626;
+  color: #ffffff;
+}
+
+html[data-theme] .doc-tab {
+  color: var(--text-soft);
+}
+
+html[data-theme] .doc-tab:hover {
+  background: var(--hover-bg);
+}
+
+html[data-theme] .doc-tab.active {
+  background: var(--surface);
+  border-color: var(--border);
+  color: var(--text);
+}
+
+html[data-theme] .page-nav input,
+html[data-theme] .crop-grid input,
+html[data-theme] .epub-control select,
+html[data-theme] .font-size-wrap select,
+html[data-theme] .font-family-wrap select,
+html[data-theme] .search-input,
+html[data-theme] .toc-search,
+html[data-theme] .status-page input,
+html[data-theme] .ann-text,
+html[data-theme] .notes-editor,
+html[data-theme] .note-tab-editor {
+  background: var(--input-bg);
+  border-color: var(--border);
+  color: var(--text);
+}
+
+html[data-theme] .notes-editor:focus,
+html[data-theme] .note-tab-editor:focus,
+html[data-theme] .ann-text:focus,
+html[data-theme] .toc-search:focus {
+  background: var(--surface);
+  border-color: var(--accent);
+}
+
+html[data-theme] .ann-text:hover {
+  background: var(--hover-bg);
+}
+
+html[data-theme] .crop-popover,
+html[data-theme] .search-panel,
+html[data-theme] .toc-popover,
+html[data-theme] .context-menu,
+html[data-theme] .settings-panel,
+html[data-theme] .confirm-dialog,
+html[data-theme] .about-dialog,
+html[data-theme] .epub-footnote-popup {
+  background: var(--surface);
+  border-color: var(--border);
+  color: var(--text);
+}
+
+html[data-theme] .settings-row {
+  border-bottom-color: var(--border);
+}
+
+html[data-theme] .settings-hint,
+html[data-theme] .font-size-wrap,
+html[data-theme] .font-family-wrap,
+html[data-theme] .md-line-height-wrap,
+html[data-theme] .note-line-height-value,
+html[data-theme] .save-state,
+html[data-theme] .ann-empty,
+html[data-theme] .toc-empty,
+html[data-theme] .search-hint,
+html[data-theme] .search-empty,
+html[data-theme] .about-version,
+html[data-theme] .about-author,
+html[data-theme] .about-support-desc,
+html[data-theme] .about-support-note,
+html[data-theme] .about-meta,
+html[data-theme] .recent-path,
+html[data-theme] .recent-hint,
+html[data-theme] .recent-title {
+  color: var(--muted);
+}
+
+html[data-theme] .note-workspace,
+html[data-theme] .epub-reader-pane,
+html[data-theme] .side-panel,
+html[data-theme] .empty-card,
+html[data-theme] .ann-item {
+  background: var(--surface);
+}
+
+html[data-theme] .epub-workspace,
+html[data-theme] .epub-split,
+html[data-theme] .pdf-scroll,
+html[data-theme] .empty-state {
+  background: var(--bg);
+}
+
+html[data-theme] .empty-card,
+html[data-theme] .ann-item {
+  border-color: var(--border);
+}
+
+html[data-theme] .empty-card p,
+html[data-theme] .ann-meta,
+html[data-theme] .epub-control,
+html[data-theme] .confirm-message,
+html[data-theme] .about-body,
+html[data-theme] .about-storage,
+html[data-theme] .search-result-snippet,
+html[data-theme] .toc-item,
+html[data-theme] .recent-name,
+html[data-theme] .status-md-line,
+html[data-theme] .status-md-encoding {
+  color: var(--text-soft);
+}
+
+html[data-theme] .recent-item:hover,
+html[data-theme] .ann-item:hover,
+html[data-theme] .search-result:hover,
+html[data-theme] .search-result:hover {
+  background: var(--hover-bg);
+  border-color: var(--border);
+}
+
+html[data-theme] .ann-item.selected {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+html[data-theme] .toc-item:hover,
+html[data-theme] .context-item:hover {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+html[data-theme] .search-result {
+  border-top-color: var(--border);
+}
+
+html[data-theme] .search-scope,
+html[data-theme] .search-group-title,
+html[data-theme] .search-result-meta,
+html[data-theme] .status-md-sep {
+  color: var(--muted);
+}
+
+html[data-theme] .about-close,
+html[data-theme] .search-close,
+html[data-theme] .toc-close,
+html[data-theme] .ann-del,
+html[data-theme] .epub-footnote-close {
+  color: var(--muted);
+}
+
+html[data-theme] .about-close:hover,
+html[data-theme] .search-close:hover,
+html[data-theme] .toc-close:hover,
+html[data-theme] .epub-footnote-close:hover {
+  background: var(--hover-bg);
+  color: var(--text);
+}
+
+html[data-theme] .status-btn {
+  color: var(--text-soft);
+}
+
+html[data-theme] .status-btn:hover {
+  background: var(--hover-bg);
+  color: var(--accent);
+}
+
+html[data-theme] .about-autosave {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+html[data-theme] .about-pay-card {
+  background: var(--surface-2);
+  border-color: var(--border);
+}
+
+html[data-theme] .about-pay-label {
+  color: var(--text);
+}
+
+html[data-theme] .about-storage code,
+html[data-theme] .markdown-body code,
+html[data-theme] .markdown-body pre {
+  background: var(--surface-2);
+  color: var(--doc-text);
+}
+
+html[data-theme] .markdown-body {
+  background: var(--doc-bg);
+  color: var(--doc-text);
+}
+
+html[data-theme] .notes-live .markdown-body {
+  background: var(--doc-bg);
+  border-color: var(--doc-border);
+}
+
+html[data-theme] .markdown-body blockquote {
+  background: var(--surface-2);
+  border-left-color: var(--accent);
+  color: var(--text-soft);
+}
+
+html[data-theme] .markdown-body hr {
+  border-top-color: var(--doc-border);
+}
+
+html[data-theme] .epub-reader,
+html[data-theme] .epub-content {
+  background: var(--doc-bg);
+  color: var(--doc-text);
+}
+
+html[data-theme] .epub-content .epub-chapter {
+  border-bottom-color: var(--doc-border);
+}
+
+html[data-theme] .epub-content blockquote {
+  border-left-color: var(--doc-border);
+  color: var(--text-soft);
+}
+
+html[data-theme] .md-editor-area > textarea::selection {
+  background: var(--accent-soft);
+  color: inherit;
+}
+
+html[data-theme] .md-cursor-line {
+  border-color: var(--border);
+}
+
+html[data-theme] .md-editor-gutter,
+html[data-theme] .md-editor-mirror-content .ed-ws-space::after,
+html[data-theme] .md-editor-mirror-content .ed-ws-newline::after,
+html[data-theme] .markdown-body.markdown-whitespace .ws-mark,
+html[data-theme] .markdown-body.markdown-whitespace .ws-newline,
+html[data-theme] .ed-gutter-line,
+html[data-theme] .md-editor-mirror-content .ed-ws-space::after,
+html[data-theme] .md-editor-mirror-content .ed-ws-newline::after,
+html[data-theme] .md-editor-shell.whitespace-on .md-editor-area > textarea::placeholder {
+  color: var(--muted);
+}
+
+html[data-theme] .ed-ws-tab::after,
+html[data-theme] .markdown-body.markdown-whitespace .ws-tab {
+  color: var(--accent);
+}
+
+html[data-theme] .md-editor-gutter {
+  border-right-color: var(--border);
+}
+
+html[data-theme] .splitter::after,
+html[data-theme] .note-tab-splitter::after,
+html[data-theme] .notes-split::after {
+  background: var(--border);
+}
+
+html[data-theme] .note-tab-splitter {
+  background: var(--surface-2);
+}
+
+html[data-theme] .splitter:hover,
+html[data-theme] body.resizing .splitter,
+html[data-theme] .note-tab-splitter:hover,
+html[data-theme] body.resizing .note-tab-splitter {
+  background: var(--accent-soft);
+}
+
+html[data-theme] .panel-tabs {
+  border-bottom-color: var(--border);
+}
+
+html[data-theme] .pdf-scroll,
+html[data-theme] .page-label {
+  color: var(--text-soft);
+}
+
+html[data-theme] .page-crop {
+  background: var(--doc-bg);
+}
+
+html[data-theme] .epub-highlight.selected {
+  outline-color: var(--accent);
+}
+
+/* 绿豆沙护眼：PDF 页面叠一层绿豆沙色（正片叠底），批注层保持原色 */
+html[data-theme="eye"] .page-crop::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background: #c7edcc;
+  mix-blend-mode: multiply;
+}
+
+html[data-theme="eye"] .page-crop {
+  box-shadow: 0 2px 12px rgba(34, 66, 40, 0.16);
+}
+
+/* 深色：PDF 页面反色处理，批注层保持原色 */
+html[data-theme="dark"] .page-crop {
+  background: #0e1319;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.55);
+  outline-color: rgba(255, 255, 255, 0.06);
+}
+
+html[data-theme="dark"] .page-canvas {
+  filter: invert(1) hue-rotate(180deg);
+}
+
+html[data-theme="dark"] .epub-content img,
+html[data-theme="dark"] .markdown-body img {
+  filter: brightness(0.82);
+}
+
+html[data-theme="dark"] .doc-tab-badge.pdf,
+html[data-theme="dark"] .recent-badge.pdf {
+  background: #4a1f24;
+  color: #fca5a5;
+}
+
+html[data-theme="dark"] .doc-tab-badge.md,
+html[data-theme="dark"] .recent-badge.md {
+  background: #1e3a5c;
+  color: #93c5fd;
+}
+
+html[data-theme="dark"] .doc-tab-badge.epub,
+html[data-theme="dark"] .recent-badge.epub {
+  background: #33255c;
+  color: #c4b5fd;
+}
+
+html[data-theme="dark"] .ann-quote {
+  background: #33261c;
+  border-left-color: #c2762f;
+  color: #fbd38d;
+}
+
+html[data-theme="dark"] .search-result-snippet mark {
+  background: #7a5b12;
+  color: #fff3c4;
+}
+
+html[data-theme="dark"] .toast {
+  background: rgba(232, 238, 245, 0.94);
+  color: #10161d;
+}
+
+html[data-theme="dark"] .settings-path {
+  background: var(--input-bg);
+}
+
+html[data-theme="eye"] .notes-editor,
+html[data-theme="eye"] .note-tab-editor {
+  background: #d5efd7;
+}
+
+html[data-theme="eye"] .notes-editor:focus,
+html[data-theme="eye"] .note-tab-editor:focus {
+  background: #d9f2db;
+}
+
+html[data-theme="eye"] .ann-text {
+  background: #e6f4e5;
 }

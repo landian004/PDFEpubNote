@@ -109,34 +109,97 @@ export async function autoCropNative(path: string, page?: number): Promise<AutoC
   return invoke<AutoCropPage[]>("auto_crop", { path, page: page ?? null });
 }
 
-export async function loadAnnotations(pdfPath: string): Promise<string | null> {
-  if (isTauri()) {
-    return invoke<string | null>("load_annotations", { pdfPath });
+/* ---------------- 侧车文件自定义保存目录 ---------------- */
+
+const ANNOTATION_DIR_KEY = "pdfnote:annotationSaveDir";
+const NOTES_DIR_KEY = "pdfnote:notesSaveDir";
+
+/** 批注 JSON 自定义保存目录；空字符串表示默认保存在原文档旁 */
+export function getAnnotationSaveDir(): string {
+  try {
+    return (localStorage.getItem(ANNOTATION_DIR_KEY) ?? "").trim();
+  } catch {
+    return "";
   }
-  return localStorage.getItem(`pdfnote:dev:annotations:${pdfPath}`);
+}
+
+export function setAnnotationSaveDir(dir: string): void {
+  try {
+    const cleaned = dir.trim();
+    if (cleaned) localStorage.setItem(ANNOTATION_DIR_KEY, cleaned);
+    else localStorage.removeItem(ANNOTATION_DIR_KEY);
+  } catch {
+    // 忽略存储失败
+  }
+}
+
+/** 侧栏笔记 Markdown 自定义保存目录；空字符串表示默认保存在原文档旁 */
+export function getNotesSaveDir(): string {
+  try {
+    return (localStorage.getItem(NOTES_DIR_KEY) ?? "").trim();
+  } catch {
+    return "";
+  }
+}
+
+export function setNotesSaveDir(dir: string): void {
+  try {
+    const cleaned = dir.trim();
+    if (cleaned) localStorage.setItem(NOTES_DIR_KEY, cleaned);
+    else localStorage.removeItem(NOTES_DIR_KEY);
+  } catch {
+    // 忽略存储失败
+  }
+}
+
+/** 选择保存目录；取消时返回 null */
+export async function pickDirectory(): Promise<string | null> {
+  if (isTauri()) {
+    const selected = await open({
+      directory: true,
+      multiple: false,
+      title: t("dialog.pickDirTitle"),
+    });
+    return typeof selected === "string" ? selected : null;
+  }
+  const dir = window.prompt(t("dialog.pickDirPrompt"), "");
+  if (dir === null) return null;
+  const cleaned = dir.trim();
+  return cleaned || null;
+}
+
+export async function loadAnnotations(pdfPath: string): Promise<string | null> {
+  const saveDir = getAnnotationSaveDir();
+  if (isTauri()) {
+    return invoke<string | null>("load_annotations", { pdfPath, saveDir: saveDir || null });
+  }
+  return localStorage.getItem(`pdfnote:dev:annotations:${saveDir}:${pdfPath}`);
 }
 
 export async function saveAnnotations(pdfPath: string, content: string): Promise<void> {
+  const saveDir = getAnnotationSaveDir();
   if (isTauri()) {
-    await invoke("save_annotations", { pdfPath, content });
+    await invoke("save_annotations", { pdfPath, content, saveDir: saveDir || null });
     return;
   }
-  localStorage.setItem(`pdfnote:dev:annotations:${pdfPath}`, content);
+  localStorage.setItem(`pdfnote:dev:annotations:${saveDir}:${pdfPath}`, content);
 }
 
 export async function loadNotes(pdfPath: string): Promise<string> {
+  const saveDir = getNotesSaveDir();
   if (isTauri()) {
-    return invoke<string>("load_notes", { pdfPath });
+    return invoke<string>("load_notes", { pdfPath, saveDir: saveDir || null });
   }
-  return localStorage.getItem(`pdfnote:dev:notes:${pdfPath}`) ?? "";
+  return localStorage.getItem(`pdfnote:dev:notes:${saveDir}:${pdfPath}`) ?? "";
 }
 
 export async function saveNotes(pdfPath: string, content: string): Promise<void> {
+  const saveDir = getNotesSaveDir();
   if (isTauri()) {
-    await invoke("save_notes", { pdfPath, content });
+    await invoke("save_notes", { pdfPath, content, saveDir: saveDir || null });
     return;
   }
-  localStorage.setItem(`pdfnote:dev:notes:${pdfPath}`, content);
+  localStorage.setItem(`pdfnote:dev:notes:${saveDir}:${pdfPath}`, content);
 }
 
 /* ---------------- 独立 Markdown 笔记文件 ---------------- */
