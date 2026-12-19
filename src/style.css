@@ -1006,6 +1006,21 @@ body.resizing .note-tab-splitter {
   user-select: text;
 }
 
+.epub-reader.select-text-mode .epub-content {
+  cursor: text;
+}
+
+.epub-reader.browse-mode .epub-content {
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+}
+
+.epub-reader.panning,
+.epub-reader.panning * {
+  cursor: grabbing !important;
+}
+
 .epub-content .epub-chapter {
   margin-bottom: 32px;
   padding-bottom: 24px;
@@ -3257,6 +3272,12 @@ html[data-theme] .epub-content blockquote {
 html[data-theme] .md-editor-area > textarea::selection {
   background: var(--accent-soft);
   color: inherit;
+}
+
+html[data-theme="eye"] .md-editor-area > textarea::selection,
+html[data-theme="eye"] .markdown-body::selection {
+  background: Highlight;
+  color: HighlightText;
 }
 
 html[data-theme] .md-cursor-line {
