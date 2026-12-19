@@ -6,7 +6,7 @@ export interface Margins {
   left: number;
 }
 
-export type AnnotationType = "highlight" | "rect" | "ink";
+export type AnnotationType = "highlight" | "underline" | "rect" | "ink";
 
 /** 页面点坐标下的矩形 */
 export interface AnnotationRect {
@@ -106,7 +106,7 @@ function normalizeMargins(raw: unknown): Margins {
   };
 }
 
-const ANNOTATION_TYPES: AnnotationType[] = ["highlight", "rect", "ink"];
+const ANNOTATION_TYPES: AnnotationType[] = ["highlight", "underline", "rect", "ink"];
 
 /** 宽松解析 .annotations.json，忽略损坏条目并补全缺失字段 */
 export function normalizeDoc(raw: unknown, pdfName: string): AnnotationDoc {
@@ -137,7 +137,7 @@ export function normalizeDoc(raw: unknown, pdfName: string): AnnotationDoc {
         y: toNumber(a.y),
         w: Math.max(0, toNumber(a.w)),
         h: Math.max(0, toNumber(a.h)),
-        color: typeof a.color === "string" ? a.color : "#ffd43b",
+        color: typeof a.color === "string" ? a.color : type === "underline" ? "#e03131" : "#ffd43b",
         opacity: Math.min(1, Math.max(0, toNumber(a.opacity, 1))),
         text: typeof a.text === "string" ? a.text : "",
         createdAt: toNumber(a.createdAt, Date.now()),
@@ -146,7 +146,7 @@ export function normalizeDoc(raw: unknown, pdfName: string): AnnotationDoc {
       if (type === "ink" && Array.isArray(a.points)) {
         annotation.points = a.points.map((v) => toNumber(v));
       }
-      if (type === "highlight" && Array.isArray(a.rects)) {
+      if ((type === "highlight" || type === "underline") && Array.isArray(a.rects)) {
         const rects: AnnotationRect[] = [];
         for (const r of a.rects) {
           if (!r || typeof r !== "object") continue;

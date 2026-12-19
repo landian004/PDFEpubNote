@@ -16,6 +16,8 @@ interface PageLayer {
 export interface TextSelectorCallbacks {
   getMargins: (page: number) => Margins;
   getZoom: (page: number) => number;
+  /** 鼠标松开、一次文本选择完成时触发（未选中文字时为 null） */
+  onSelectionComplete?: (selection: TextSelection | null) => void;
 }
 
 function overlapVertically(a: { y: number; h: number }, b: { y: number; h: number }): boolean {
@@ -133,10 +135,12 @@ export class TextSelector {
       this.focus = -1;
       this.selection = null;
       this.clearRects();
+      this.cb.onSelectionComplete?.(null);
       return;
     }
     this.updateSelection();
     this.anchor = null;
+    this.cb.onSelectionComplete?.(this.selection);
   };
 
   private updateSelection(): void {

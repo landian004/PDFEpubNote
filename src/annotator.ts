@@ -187,10 +187,19 @@ export class Annotator {
     if (pg) this.refreshPage(pg);
   }
 
+  /** 高亮 / 下划线按钮同样处于文本选择模式，而不是自由绘制矩形 */
+  private isTextTool(): boolean {
+    return this.tool === "highlight" || this.tool === "underline";
+  }
+
+  private isSelectLike(): boolean {
+    return this.tool === "select" || this.isTextTool();
+  }
+
   /** 只更新选中态（不重建节点），避免打断正在进行的拖拽 */
   refreshSelection(): void {
     for (const pg of this.stages.values()) {
-      this.attachTransformer(pg, this.tool === "select");
+      this.attachTransformer(pg, this.isSelectLike());
       pg.layer.batchDraw();
     }
   }
@@ -204,7 +213,7 @@ export class Annotator {
   }
 
   private applyToolToStage(pg: PageStage): void {
-    const isSelect = this.tool === "select";
+    const isSelect = this.isSelectLike();
     const browse = this.isBrowseActive();
     if (browse) {
       // 浏览模式：Konva 不拦截鼠标事件，事件冒泡到滚动容器用于拖拽页面
@@ -246,7 +255,7 @@ export class Annotator {
     }
     pg.transformer.moveToTop();
 
-    this.attachTransformer(pg, this.tool === "select");
+    this.attachTransformer(pg, this.isSelectLike());
     this.applyToolToStage(pg);
     pg.layer.batchDraw();
   }
@@ -294,6 +303,42 @@ export class Annotator {
       return line;
     }
 
+    if (ann.type === "underline" && ann.rects && ann.rects.length > 0) {
+      // 文字选区下划线：按行拆分为多条下划线，并用透明区域承接鼠标命中与拖动
+      const group = new Konva.Group({ x: 0, y: 0 });
+      for (const r of ann.rects) {
+        const x = (r.x - m.left) * zoom;
+        const y = (r.y - m.top) * zoom;
+        const w = Math.max(1, r.w * zoom);
+        const h = Math.max(1, r.h * zoom);
+        const thickness = Math.max(1.2, Math.min(2.6, r.h * 0.11)) * zoom;
+        group.add(
+          new Konva.Rect({
+            x,
+            y: y + h - thickness,
+            width: w,
+            height: thickness,
+            fill: ann.color,
+            opacity: ann.opacity,
+            cornerRadius: thickness / 2,
+            listening: false,
+          }),
+        );
+        group.add(
+          new Konva.Rect({
+            x,
+            y,
+            width: w,
+            height: h,
+            fill: "rgba(0, 0, 0, 0.001)",
+            listening: true,
+          }),
+        );
+      }
+      this.bindNodeEvents(ann, group);
+      return group;
+    }
+
     const isHighlight = ann.type === "highlight";
     if (isHighlight && ann.rects && ann.rects.length > 0) {
       // 文字选区高亮：按行拆分为多个矩形，整体拖动
@@ -331,13 +376,13 @@ export class Annotator {
 
   private bindNodeEvents(ann: Annotation, node: Konva.Node): void {
     node.setAttr("annId", ann.id);
-    if (this.tool !== "select") {
+    if (!this.isSelectLike()) {
       node.listening(false);
       node.draggable(false);
     }
 
     node.on("mousedown touchstart", (e) => {
-      if (this.tool !== "select") return;
+      if (!this.isSelectLike()) return;
       if (e.evt instanceof MouseEvent && e.evt.button !== 0) return;
       e.cancelBubble = true;
       this.cb.selectAnnotation(ann.id);
@@ -354,7 +399,7 @@ export class Annotator {
         node.position({ x: 0, y: 0 });
         const points = (ann.points ?? []).map((v, i) => v + (i % 2 === 0 ? dx : dy));
         this.cb.updateAnnotation(ann.id, { x: ann.x + dx, y: ann.y + dy, points });
-      } else if (ann.type === "highlight" && ann.rects && ann.rects.length > 0) {
+      } else if ((ann.type === "highlight" || ann.type === "underline") && ann.rects && ann.rects.length > 0) {
         const dx = node.x() / zoom;
         const dy = node.y() / zoom;
         node.position({ x: 0, y: 0 });
@@ -371,7 +416,7 @@ export class Annotator {
 
   private handlePointerDown(pg: PageStage, e: Konva.KonvaEventObject<MouseEvent | TouchEvent>): void {
     if (e.evt instanceof MouseEvent && e.evt.button !== 0) return;
-    if (this.tool === "select") {
+    if (this.isSelectLike()) {
       if (e.target === pg.stage) {
         this.cb.selectAnnotation(null);
         if (!this.browseMode) {
@@ -427,7 +472,7 @@ export class Annotator {
 
     if (this.tool === "highlight" || this.tool === "rect") {
       const isHighlight = this.tool === "highlight";
-      const draftTool: "highlight" | "rect" = this.tool;
+      const draftTool: "highlight" | "rect" = this.tool === "rect" ? "rect" : "highlight";
       const shape = new Konva.Rect({
         x: pos.x,
         y: pos.y,

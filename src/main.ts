@@ -59,10 +59,81 @@ function typeLabel(type: AnnotationType): string {
 const TOOL_COLORS: Record<Tool, string> = {
   select: "#ffd43b",
   highlight: "#ffd43b",
+  underline: "#e03131",
   rect: "#e03131",
   ink: "#1971c2",
   crop: "#2563eb",
 };
+
+type TextAnnotationType = "highlight" | "underline";
+
+const TEXT_COLOR_DEFAULTS: Record<TextAnnotationType, string[]> = {
+  highlight: ["#ffd43b", "#ff8787", "#69db7c"],
+  underline: ["#e03131", "#1971c2", "#2f9e44"],
+};
+const TEXT_COLOR_KEYS: Record<TextAnnotationType, string> = {
+  highlight: "pdfnote:highlightColors",
+  underline: "pdfnote:underlineColors",
+};
+const TEXT_COLOR_INDEX_KEYS: Record<TextAnnotationType, string> = {
+  highlight: "pdfnote:highlightColorIndex",
+  underline: "pdfnote:underlineColorIndex",
+};
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+
+function isTextAnnotationTool(tool: Tool): tool is TextAnnotationType {
+  return tool === "highlight" || tool === "underline";
+}
+
+function loadTextColors(type: TextAnnotationType): string[] {
+  const defaults = TEXT_COLOR_DEFAULTS[type];
+  try {
+    const raw = JSON.parse(localStorage.getItem(TEXT_COLOR_KEYS[type]) ?? "null") as unknown;
+    if (Array.isArray(raw)) {
+      return defaults.map((fallback, index) => {
+        const value = raw[index];
+        return typeof value === "string" && HEX_COLOR_RE.test(value) ? value : fallback;
+      });
+    }
+  } catch {
+    // 忽略存储失败
+  }
+  return [...defaults];
+}
+
+function loadTextColorIndex(type: TextAnnotationType): number {
+  try {
+    const value = Number(localStorage.getItem(TEXT_COLOR_INDEX_KEYS[type]));
+    return Number.isInteger(value) && value >= 0 && value < 3 ? value : 0;
+  } catch {
+    return 0;
+  }
+}
+
+const textColors: Record<TextAnnotationType, string[]> = {
+  highlight: loadTextColors("highlight"),
+  underline: loadTextColors("underline"),
+};
+const textColorIndex: Record<TextAnnotationType, number> = {
+  highlight: loadTextColorIndex("highlight"),
+  underline: loadTextColorIndex("underline"),
+};
+
+function persistTextColors(type: TextAnnotationType): void {
+  try {
+    localStorage.setItem(TEXT_COLOR_KEYS[type], JSON.stringify(textColors[type]));
+    localStorage.setItem(TEXT_COLOR_INDEX_KEYS[type], String(textColorIndex[type]));
+  } catch {
+    // 忽略存储失败
+  }
+}
+
+function getToolColor(tool: Tool): string {
+  if (isTextAnnotationTool(tool)) {
+    return textColors[tool][textColorIndex[tool]] ?? TEXT_COLOR_DEFAULTS[tool][0];
+  }
+  return TOOL_COLORS[tool];
+}
 
 function toolLabel(tool: Tool): string {
   return t(`tool.${tool}`);
@@ -195,13 +266,22 @@ document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
     </div>
     <div class="tb-divider"></div>
     <div class="tb-group tool-group" id="tool-group">
-      ${(["select", "highlight", "rect", "ink"] as Tool[])
+      ${(["select", "highlight", "underline", "rect", "ink"] as Tool[])
         .map((tool) => {
-          const tipKey = tool === "highlight" ? "tool.highlightTip" : `tool.${tool}`;
+          const tipKey =
+            tool === "highlight" || tool === "underline" ? `tool.${tool}Tip` : `tool.${tool}`;
           const labelKey = `tool.${tool}`;
           return `<button class="btn tool-btn" data-tool="${tool}" data-i18n-title="${tipKey}" data-i18n="${labelKey}" title="${t(tipKey)}">${toolLabel(tool)}</button>`;
         })
         .join("")}
+      <span class="text-color-candidates" id="text-color-candidates" hidden>
+        ${[0, 1, 2]
+          .map(
+            (index) =>
+              `<button class="btn color-candidate-btn" data-color-index="${index}" type="button" aria-label="候选颜色 ${index + 1}"></button>`,
+          )
+          .join("")}
+      </span>
       <input id="tool-color" class="color-input" type="color" value="#ffd43b" data-i18n-title="tool.colorTitle" title="当前工具颜色" />
     </div>
     <div class="tb-divider"></div>
@@ -535,6 +615,15 @@ document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
             <button class="btn settings-option theme-option" data-theme-option="dark" type="button" data-i18n="settings.themeDark">深色</button>
           </div>
         </div>
+        <div class="settings-row">
+          <div class="settings-row-label">
+            <span class="settings-label" data-i18n="settings.confirmDelete">删除批注前确认</span>
+            <span class="settings-hint" data-i18n="settings.confirmDeleteHint">开启时删除批注会弹出确认框；关闭时直接删除批注。</span>
+          </div>
+          <button id="toggle-confirm-delete" class="toggle-switch" type="button" role="switch" aria-checked="true" aria-label="删除批注前确认" data-i18n-aria-label="settings.confirmDelete" data-i18n-title="settings.confirmDeleteHint" title="开启时删除批注会弹出确认框；关闭时直接删除批注。">
+            <span class="toggle-knob"></span>
+          </button>
+        </div>
         <div class="settings-row settings-row-column">
           <div class="settings-row-label">
             <span class="settings-label" data-i18n="settings.annotationDir">批注 JSON 保存路径</span>
@@ -625,6 +714,18 @@ document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
   </div>
 
   <div id="context-menu" class="context-menu" hidden></div>
+  <div id="color-editor-popover" class="color-editor-popover" hidden>
+    <div class="color-editor-title" data-i18n="tool.customColorTitle">自定义候选颜色</div>
+    <div class="color-editor-row">
+      <input id="candidate-color-picker" type="color" value="#ffd43b" />
+      <span id="color-editor-value" class="color-editor-value">#FFD43B</span>
+    </div>
+    <div class="color-editor-actions">
+      <button id="color-editor-reset" class="btn small" type="button" data-i18n="tool.colorReset">恢复默认</button>
+      <button id="color-editor-close" class="btn small primary" type="button" data-i18n="common.ok">确定</button>
+    </div>
+  </div>
+  <div id="ann-hover-tip" class="ann-hover-tip" hidden></div>
   <div id="toast" class="toast" hidden></div>
 `;
 
@@ -798,7 +899,15 @@ const pdfScroll = $<HTMLDivElement>("pdf-scroll");
 const sidePanel = $<HTMLElement>("side-panel");
 const cropPopover = $<HTMLDivElement>("crop-popover");
 const contextMenu = $<HTMLDivElement>("context-menu");
+const annHoverTip = $<HTMLDivElement>("ann-hover-tip");
 const toolColorInput = $<HTMLInputElement>("tool-color");
+const textColorCandidates = $<HTMLSpanElement>("text-color-candidates");
+const colorEditorPopover = $<HTMLDivElement>("color-editor-popover");
+const candidateColorPicker = $<HTMLInputElement>("candidate-color-picker");
+const colorEditorValue = $<HTMLSpanElement>("color-editor-value");
+const colorEditorReset = $<HTMLButtonElement>("color-editor-reset");
+const colorEditorClose = $<HTMLButtonElement>("color-editor-close");
+let colorEditorTarget: { tool: TextAnnotationType; index: number } | null = null;
 const annEditor = $<HTMLTextAreaElement>("notes-editor");
 const annPreview = $<HTMLDivElement>("notes-preview");
 const noteTabEditor = $<HTMLTextAreaElement>("note-tab-editor");
@@ -1404,14 +1513,26 @@ function revealEpubAnnotation(id: string): void {
   item?.scrollIntoView({ block: "center", behavior: "smooth" });
 }
 
+const CONFIRM_DELETE_KEY = "pdfnote:confirmDeleteAnnotation";
+
+function isConfirmDeleteEnabled(): boolean {
+  try {
+    return localStorage.getItem(CONFIRM_DELETE_KEY) !== "0";
+  } catch {
+    return true;
+  }
+}
+
 async function confirmAndDeleteAnnotation(id: string, kind: "pdf" | "epub"): Promise<void> {
   if (!doc.annotations.some((a) => a.id === id)) return;
-  const ok = await openConfirmDialog(
-    t("confirm.deleteTitle"),
-    t("confirm.deleteAnnotation"),
-    t("confirm.delete"),
-  );
-  if (!ok) return;
+  if (isConfirmDeleteEnabled()) {
+    const ok = await openConfirmDialog(
+      t("confirm.deleteTitle"),
+      t("confirm.deleteAnnotation"),
+      t("confirm.delete"),
+    );
+    if (!ok) return;
+  }
   if (kind === "pdf") deleteAnnotation(id);
   else deleteEpubAnnotation(id);
 }
@@ -1421,6 +1542,10 @@ function selectAnnotation(id: string | null, revealInPage = false): void {
   if (id) {
     textSelector.clear();
     hideContextMenu();
+  }
+  if (annotationsCollapsed) {
+    expandedAnnotationId = id;
+    applyAnnotationCollapseState();
   }
   annotator.refreshSelection();
   highlightSelectedListItem();
@@ -1466,6 +1591,12 @@ const viewer = new PdfViewer({
 textSelector = new TextSelector({
   getMargins,
   getZoom: (page) => viewer.getZoom(page),
+  onSelectionComplete: (selection) => {
+    if (!selection) return;
+    if (isTextAnnotationTool(currentTool)) {
+      createTextAnnotation(false, currentTool);
+    }
+  },
 });
 
 annotator = new Annotator({
@@ -1483,7 +1614,7 @@ annotator = new Annotator({
   },
   selectAnnotation: (id) => selectAnnotation(id),
   getSelectedId: () => selectedId,
-  getColor: () => TOOL_COLORS[currentTool],
+  getColor: () => getToolColor(currentTool),
   getMargins,
   getZoom: (page) => viewer.getZoom(page),
   onCropRect: (page, rect) => handleCropRectDrawn(page, rect),
@@ -1495,12 +1626,16 @@ annotator = new Annotator({
 });
 
 let annotationsCollapsed = false;
+/** 全部折叠状态下，选中某条批注时临时展开该条文字框 */
+let expandedAnnotationId: string | null = null;
 
 /** 批注文字框自适应：默认完整展开，折叠时仅显示一行 */
 function autoGrow(textarea: HTMLTextAreaElement): void {
-  textarea.classList.toggle("collapsed", annotationsCollapsed);
+  const annId = textarea.dataset.annId ?? "";
+  const collapsed = annotationsCollapsed && annId !== expandedAnnotationId;
+  textarea.classList.toggle("collapsed", collapsed);
   textarea.style.height = "auto";
-  if (annotationsCollapsed) {
+  if (collapsed) {
     const cs = getComputedStyle(textarea);
     const lineHeight = parseFloat(cs.lineHeight) || 20;
     const padTop = parseFloat(cs.paddingTop) || 0;
@@ -1523,10 +1658,46 @@ function applyAnnotationCollapseState(): void {
 for (const btn of document.querySelectorAll<HTMLButtonElement>(".ann-collapse-btn")) {
   btn.addEventListener("click", () => {
     annotationsCollapsed = !annotationsCollapsed;
+    expandedAnnotationId = null;
     applyAnnotationCollapseState();
   });
 }
 applyAnnotationCollapseState();
+
+async function copyTextToClipboard(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    // 回退到 execCommand
+  }
+  const ta = document.createElement("textarea");
+  ta.value = text;
+  ta.style.position = "fixed";
+  ta.style.left = "-9999px";
+  ta.style.top = "0";
+  document.body.appendChild(ta);
+  ta.focus();
+  ta.select();
+  let ok = false;
+  try {
+    ok = document.execCommand("copy");
+  } catch {
+    ok = false;
+  }
+  ta.remove();
+  return ok;
+}
+
+async function copyAnnotationText(ann: Annotation): Promise<void> {
+  const text = ann.text.trim() ? ann.text : (ann.quote ?? "");
+  if (!text.trim()) {
+    toast(t("ann.copyEmpty"));
+    return;
+  }
+  const ok = await copyTextToClipboard(text);
+  toast(ok ? t("notes.copyDone") : t("notes.copyFailed"));
+}
 
 function renderAnnotationList(): void {
   const list = $("ann-list");
@@ -1552,6 +1723,7 @@ function renderAnnotationList(): void {
       e.stopPropagation();
       showContextMenu(e.clientX, e.clientY, [
         { label: t("menu.jumpToAnnotation"), action: () => revealPdfAnnotation(ann.id) },
+        { label: t("menu.copyAnnotation"), action: () => void copyAnnotationText(ann) },
         { label: t("menu.deleteAnnotation"), action: () => void confirmAndDeleteAnnotation(ann.id, "pdf") },
       ]);
     });
@@ -1559,6 +1731,7 @@ function renderAnnotationList(): void {
 
     const textarea = document.createElement("textarea");
     textarea.className = "ann-text";
+    textarea.dataset.annId = ann.id;
     textarea.rows = 1;
     textarea.placeholder = ann.quote ? t("ann.placeholderNote") : t("ann.placeholderOptional");
     textarea.value = ann.text;
@@ -1658,11 +1831,63 @@ for (const sel of document.querySelectorAll<HTMLSelectElement>(".ann-font-size-s
 /* ---------------- 工具栏与模式 ---------------- */
 
 function syncCursorClasses(): void {
-  const isSelect = currentTool === "select";
-  const browseActive = interactionMode === "browse" && isSelect;
-  const textSelectActive = interactionMode === "text" && isSelect;
+  const isSelectLike = currentTool === "select" || isTextAnnotationTool(currentTool);
+  const browseActive = interactionMode === "browse" && currentTool === "select";
+  const textSelectActive = interactionMode === "text" && isSelectLike;
   pdfScroll.classList.toggle("browse-mode", browseActive);
   pdfScroll.classList.toggle("select-text-mode", textSelectActive);
+}
+
+/** 高亮 / 下划线工具显示 3 个候选颜色按钮，其余工具显示单一颜色选择器 */
+function syncColorControls(): void {
+  const textTool = isTextAnnotationTool(currentTool) ? currentTool : null;
+  textColorCandidates.hidden = !textTool;
+  toolColorInput.hidden = !!textTool;
+  if (textTool) {
+    const colors = textColors[textTool];
+    const activeIndex = textColorIndex[textTool];
+    for (const btn of textColorCandidates.querySelectorAll<HTMLButtonElement>(".color-candidate-btn")) {
+      const index = Number(btn.dataset.colorIndex);
+      const color = colors[index] ?? TEXT_COLOR_DEFAULTS[textTool][0];
+      btn.style.backgroundColor = color;
+      btn.classList.toggle("active", index === activeIndex);
+      btn.setAttribute("aria-pressed", index === activeIndex ? "true" : "false");
+      const title = t("tool.colorCandidateTitle", { index: index + 1 });
+      btn.title = title;
+      btn.setAttribute("aria-label", title);
+    }
+  } else {
+    toolColorInput.value = getToolColor(currentTool);
+  }
+}
+
+function closeColorEditor(): void {
+  if (!colorEditorPopover.hidden) colorEditorPopover.hidden = true;
+  colorEditorTarget = null;
+}
+
+function updateColorEditorUI(tool: TextAnnotationType, index: number): void {
+  const color = textColors[tool][index] ?? TEXT_COLOR_DEFAULTS[tool][index];
+  candidateColorPicker.value = color;
+  colorEditorValue.textContent = color.toUpperCase();
+}
+
+function openCandidateColorPicker(tool: TextAnnotationType, index: number): void {
+  colorEditorTarget = { tool, index };
+  updateColorEditorUI(tool, index);
+  colorEditorPopover.hidden = false;
+  const btn = textColorCandidates.querySelector<HTMLButtonElement>(
+    `.color-candidate-btn[data-color-index="${index}"]`,
+  );
+  const btnRect = btn?.getBoundingClientRect();
+  const popRect = colorEditorPopover.getBoundingClientRect();
+  let left = btnRect ? btnRect.left : 120;
+  let top = btnRect ? btnRect.bottom + 8 : 120;
+  left = Math.min(Math.max(8, left), window.innerWidth - popRect.width - 8);
+  top = Math.min(Math.max(8, top), window.innerHeight - popRect.height - 8);
+  colorEditorPopover.style.left = `${left}px`;
+  colorEditorPopover.style.top = `${top}px`;
+  candidateColorPicker.focus();
 }
 
 /** 根据当前标签与模式刷新 PDF 专用工具栏控件的可用状态 */
@@ -1671,11 +1896,9 @@ function refreshToolbarDisabled(): void {
   const epubActive = !!activeEpubTab();
   for (const btn of document.querySelectorAll<HTMLButtonElement>(".tool-btn")) {
     const tool = btn.dataset.tool as Tool;
-    if (tool === "highlight") {
-      // PDF：文本选择模式下可用、浏览模式下不可用；EPUB：文本选择模式下可用
-      btn.disabled = pdfActive
-        ? interactionMode === "browse"
-        : !(epubActive && interactionMode === "text");
+    if (isTextAnnotationTool(tool)) {
+      // 高亮 / 下划线点击后会进入文本选择模式，PDF 与 EPUB 均可用
+      btn.disabled = !(pdfActive || epubActive);
     } else {
       btn.disabled = !pdfActive;
     }
@@ -1689,14 +1912,15 @@ function refreshToolbarDisabled(): void {
 }
 
 function setTool(tool: Tool): void {
-  if (tool === "highlight" && interactionMode === "browse") return;
+  if (isTextAnnotationTool(tool) && interactionMode === "browse") return;
+  closeColorEditor();
   currentTool = tool;
   if (tool !== "crop" && pendingCrop) pendingCrop = null;
   annotator.setTool(tool);
   for (const btn of document.querySelectorAll<HTMLButtonElement>(".tool-btn")) {
     btn.classList.toggle("active", btn.dataset.tool === tool);
   }
-  toolColorInput.value = TOOL_COLORS[tool];
+  syncColorControls();
   if (tool !== "select") {
     textSelector.clear();
     hideContextMenu();
@@ -1712,8 +1936,8 @@ function setInteractionMode(mode: InteractionMode): void {
   }
   annotator.setBrowseMode(mode === "browse");
   if (mode === "browse") {
-    // 浏览模式下不可使用高亮工具
-    if (currentTool === "highlight") setTool("select");
+    // 浏览模式下不可使用文本批注工具
+    if (isTextAnnotationTool(currentTool)) setTool("select");
     textSelector.clear();
     hideContextMenu();
   }
@@ -1725,21 +1949,17 @@ function setInteractionMode(mode: InteractionMode): void {
 for (const btn of document.querySelectorAll<HTMLButtonElement>(".tool-btn")) {
   btn.addEventListener("click", () => {
     const tool = btn.dataset.tool as Tool;
-    if (activeEpubTab()) {
-      if (tool === "highlight") {
-        if (interactionMode === "browse") return;
-        if (getEpubSelection()) createEpubAnnotation(false);
-        else toast(t("notes.selectTextFirst"));
-      }
-      return;
-    }
-    if (tool === "highlight") {
-      if (interactionMode === "browse") return;
-      // 文本选择模式下选中文字后点击高亮按钮：直接高亮所选文字
-      if (activePdfTab() && textSelector.getSelection()) {
-        createTextAnnotation(false);
+    if (isTextAnnotationTool(tool)) {
+      if (!activePdfTab() && !activeEpubTab()) return;
+      if (interactionMode !== "text") setInteractionMode("text");
+      if (activeEpubTab()) {
+        if (getEpubSelection()) createEpubAnnotation(false, tool);
+        setTool(tool);
         return;
       }
+      if (textSelector.getSelection()) createTextAnnotation(false, tool);
+      setTool(tool);
+      return;
     }
     setTool(tool);
   });
@@ -1752,8 +1972,63 @@ for (const btn of document.querySelectorAll<HTMLButtonElement>(".mode-btn")) {
   });
 }
 toolColorInput.addEventListener("input", () => {
-  if (currentTool !== "select" && currentTool !== "crop") TOOL_COLORS[currentTool] = toolColorInput.value;
+  if (currentTool === "rect" || currentTool === "ink") TOOL_COLORS[currentTool] = toolColorInput.value;
 });
+for (const btn of textColorCandidates.querySelectorAll<HTMLButtonElement>(".color-candidate-btn")) {
+  btn.addEventListener("click", () => {
+    if (!isTextAnnotationTool(currentTool)) return;
+    const tool = currentTool;
+    const index = Number(btn.dataset.colorIndex);
+    if (!Number.isInteger(index) || index < 0 || index > 2) return;
+    if (textColorIndex[tool] !== index) {
+      closeColorEditor();
+      textColorIndex[tool] = index;
+      persistTextColors(tool);
+      syncColorControls();
+    } else if (
+      !colorEditorPopover.hidden &&
+      colorEditorTarget?.tool === tool &&
+      colorEditorTarget.index === index
+    ) {
+      closeColorEditor();
+    } else {
+      openCandidateColorPicker(tool, index);
+    }
+  });
+  btn.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    if (!isTextAnnotationTool(currentTool)) return;
+    const index = Number(btn.dataset.colorIndex);
+    if (Number.isInteger(index) && index >= 0 && index <= 2) {
+      openCandidateColorPicker(currentTool, index);
+    }
+  });
+}
+candidateColorPicker.addEventListener("input", () => {
+  if (!colorEditorTarget) return;
+  const { tool, index } = colorEditorTarget;
+  textColors[tool][index] = candidateColorPicker.value;
+  colorEditorValue.textContent = candidateColorPicker.value.toUpperCase();
+  persistTextColors(tool);
+  syncColorControls();
+});
+colorEditorReset.addEventListener("click", () => {
+  if (!colorEditorTarget) return;
+  const { tool, index } = colorEditorTarget;
+  textColors[tool][index] = TEXT_COLOR_DEFAULTS[tool][index];
+  persistTextColors(tool);
+  syncColorControls();
+  updateColorEditorUI(tool, index);
+});
+colorEditorClose.addEventListener("click", closeColorEditor);
+document.addEventListener("mousedown", (e) => {
+  if (colorEditorPopover.hidden) return;
+  const target = e.target as Node;
+  if (colorEditorPopover.contains(target)) return;
+  if ((e.target as HTMLElement).closest(".color-candidate-btn")) return;
+  closeColorEditor();
+});
+window.addEventListener("resize", closeColorEditor);
 
 /* ---------------- 文档选项卡 ---------------- */
 
@@ -2216,10 +2491,18 @@ function wrapTextRange(root: Element, start: number, end: number, ann: Annotatio
     let target = item.node;
     if (from > 0) target = target.splitText(from);
     if (to - from < target.data.length) target.splitText(to - from);
-    const mark = document.createElement("mark");
-    mark.className = "epub-highlight";
+    const mark = document.createElement(ann.type === "underline" ? "span" : "mark");
+    mark.className = "epub-highlight" + (ann.type === "underline" ? " epub-underline" : "");
     mark.dataset.annId = ann.id;
-    mark.style.backgroundColor = hexToRgba(ann.color, Math.max(0.25, ann.opacity));
+    if (ann.type === "underline") {
+      mark.style.backgroundColor = "transparent";
+      mark.style.textDecoration = "underline";
+      mark.style.textDecorationColor = ann.color;
+      mark.style.textDecorationThickness = "2px";
+      mark.style.textUnderlineOffset = "2px";
+    } else {
+      mark.style.backgroundColor = hexToRgba(ann.color, Math.max(0.25, ann.opacity));
+    }
     target.parentNode?.insertBefore(mark, target);
     mark.appendChild(target);
   }
@@ -2270,6 +2553,10 @@ function highlightEpubSelectedListItem(): void {
 
 function selectEpubAnnotation(id: string | null): void {
   selectedId = id;
+  if (annotationsCollapsed) {
+    expandedAnnotationId = id;
+    applyAnnotationCollapseState();
+  }
   highlightEpubSelectedListItem();
   for (const mark of $("epub-content").querySelectorAll<HTMLElement>(".epub-highlight.selected")) {
     mark.classList.remove("selected");
@@ -2310,6 +2597,7 @@ function renderEpubAnnotationList(): void {
       e.stopPropagation();
       showContextMenu(e.clientX, e.clientY, [
         { label: t("menu.jumpToAnnotation"), action: () => revealEpubAnnotation(ann.id) },
+        { label: t("menu.copyAnnotation"), action: () => void copyAnnotationText(ann) },
         { label: t("menu.deleteAnnotation"), action: () => void confirmAndDeleteAnnotation(ann.id, "epub") },
       ]);
     });
@@ -2317,6 +2605,7 @@ function renderEpubAnnotationList(): void {
 
     const textarea = document.createElement("textarea");
     textarea.className = "ann-text";
+    textarea.dataset.annId = ann.id;
     textarea.rows = 1;
     textarea.placeholder = t("ann.placeholderNote");
     textarea.value = ann.text;
@@ -2369,7 +2658,10 @@ function deleteEpubAnnotation(id: string): void {
   renderEpubAnnotationList();
 }
 
-function createEpubAnnotation(withNote: boolean): void {
+function createEpubAnnotation(
+  withNote: boolean,
+  type: TextAnnotationType = "highlight",
+): void {
   const tab = activeEpubTab();
   if (!tab) return;
   const sel = getEpubSelection();
@@ -2381,21 +2673,22 @@ function createEpubAnnotation(withNote: boolean): void {
   const ann: Annotation = {
     id: newAnnotationId(),
     page: sel.chapter + 1,
-    type: "highlight",
+    type,
     x: 0,
     y: 0,
     w: 0,
     h: 0,
     epub: { chapter: sel.chapter, start: sel.start, end: sel.end },
     quote: sel.text,
-    color: TOOL_COLORS.highlight,
-    opacity: 0.45,
+    color: getToolColor(type),
+    opacity: type === "highlight" ? 0.45 : 1,
     text: "",
     createdAt: now,
     updatedAt: now,
   };
   doc.annotations.push(ann);
   selectedId = ann.id;
+  if (annotationsCollapsed) expandedAnnotationId = ann.id;
   epubSelection = null;
   window.getSelection()?.removeAllRanges();
   scheduleAnnotationsSave();
@@ -2952,28 +3245,66 @@ $("epub-font-size").addEventListener("change", () => applyEpubSettings(true));
 $("epub-line-height").addEventListener("input", () => applyEpubSettings(true));
 $("epub-margin").addEventListener("change", () => applyEpubSettings(true));
 $("epub-content").addEventListener("click", (e) => {
-  const link = (e.target as HTMLElement).closest<HTMLAnchorElement>("a");
-  if (!link) return;
-  e.preventDefault();
-  handleEpubLinkClick(link);
+  const target = e.target as HTMLElement;
+  const link = target.closest<HTMLAnchorElement>("a");
+  if (link) {
+    e.preventDefault();
+    handleEpubLinkClick(link);
+    return;
+  }
+  const mark = target.closest<HTMLElement>(".epub-highlight[data-ann-id]");
+  if (mark?.dataset.annId) {
+    selectEpubAnnotation(mark.dataset.annId);
+    return;
+  }
+  const selectionText = window.getSelection()?.toString() ?? "";
+  if (!selectionText && selectedId) selectEpubAnnotation(null);
+});
+$("epub-reader").addEventListener("mousedown", (e) => {
+  if (e.button !== 0) return;
+  const target = e.target as HTMLElement;
+  if (!target.closest(".epub-content") && selectedId) selectEpubAnnotation(null);
 });
 $("epub-content").addEventListener("mouseup", () => {
   if (!activeEpubTab()) return;
   window.setTimeout(() => {
-    if (activeEpubTab()) epubSelection = readEpubSelection();
+    if (!activeEpubTab()) return;
+    const live = readEpubSelection();
+    epubSelection = live;
+    if (live && isTextAnnotationTool(currentTool)) {
+      createEpubAnnotation(false, currentTool);
+    }
   }, 0);
 });
+$("epub-content").addEventListener("mousemove", (e) => {
+  if (!activeEpubTab()) return;
+  const mark = (e.target as HTMLElement).closest<HTMLElement>(".epub-highlight[data-ann-id]");
+  if (!mark?.dataset.annId) {
+    hideAnnotationHoverTip();
+    return;
+  }
+  const ann = doc.annotations.find((a) => a.id === mark.dataset.annId);
+  if (ann && ann.text.trim()) showAnnotationHoverTip(ann, e.clientX, e.clientY);
+  else hideAnnotationHoverTip();
+});
+$("epub-content").addEventListener("mouseleave", hideAnnotationHoverTip);
 $("epub-content").addEventListener("contextmenu", (e) => {
   if (!activeEpubTab()) return;
   e.preventDefault();
-  // 在已有 EPUB 批注（高亮标记）上右键：显示删除批注命令
+  // 在已有 EPUB 批注（高亮/下划线标记）上右键：显示批注操作命令
   const mark = (e.target as HTMLElement).closest<HTMLElement>(".epub-highlight[data-ann-id]");
   if (mark?.dataset.annId) {
     const annId = mark.dataset.annId;
-    showContextMenu(e.clientX, e.clientY, [
+    const ann = doc.annotations.find((a) => a.id === annId);
+    const items: MenuEntry[] = [
       { label: t("menu.jumpToAnnotation"), action: () => revealEpubAnnotation(annId) },
-      { label: t("menu.deleteAnnotation"), action: () => void confirmAndDeleteAnnotation(annId, "epub") },
-    ]);
+    ];
+    if (ann) items.push({ label: t("menu.copyAnnotation"), action: () => void copyAnnotationText(ann) });
+    items.push({
+      label: t("menu.deleteAnnotation"),
+      action: () => void confirmAndDeleteAnnotation(annId, "epub"),
+    });
+    showContextMenu(e.clientX, e.clientY, items);
     return;
   }
   const sel = getEpubSelection();
@@ -2982,7 +3313,8 @@ $("epub-content").addEventListener("contextmenu", (e) => {
     return;
   }
   showContextMenu(e.clientX, e.clientY, [
-    { label: t("menu.highlightSelection"), action: () => createEpubAnnotation(false) },
+    { label: t("menu.highlightSelection"), action: () => createEpubAnnotation(false, "highlight") },
+    { label: t("menu.underlineSelection"), action: () => createEpubAnnotation(false, "underline") },
     { label: t("menu.annotateSelection"), action: () => createEpubAnnotation(true) },
     { label: t("menu.copySelection"), action: () => void copyEpubSelection() },
   ]);
@@ -3072,7 +3404,10 @@ function showContextMenu(x: number, y: number, items: MenuEntry[]): void {
   contextMenu.style.top = `${top}px`;
 }
 
-function createTextAnnotation(withNote: boolean): void {
+function createTextAnnotation(
+  withNote: boolean,
+  type: TextAnnotationType = "highlight",
+): void {
   const sel = textSelector.getSelection();
   if (!sel || sel.rects.length === 0) {
     toast(t("notes.dragSelectFirst"));
@@ -3087,21 +3422,22 @@ function createTextAnnotation(withNote: boolean): void {
   const ann: Annotation = {
     id: newAnnotationId(),
     page: sel.page,
-    type: "highlight",
+    type,
     x: minX,
     y: minY,
     w: maxX - minX,
     h: maxY - minY,
     rects,
     quote: sel.text,
-    color: TOOL_COLORS.highlight,
-    opacity: 0.38,
+    color: getToolColor(type),
+    opacity: type === "highlight" ? 0.38 : 1,
     text: "",
     createdAt: now,
     updatedAt: now,
   };
   doc.annotations.push(ann);
   selectedId = ann.id;
+  if (annotationsCollapsed) expandedAnnotationId = ann.id;
   textSelector.clear();
   scheduleAnnotationsSave();
   annotator.refreshAll();
@@ -3154,11 +3490,12 @@ pdfScroll.addEventListener("contextmenu", (e) => {
   const pageEl = target.closest<HTMLElement>(".page-shell");
   const page = pageEl ? Number(pageEl.dataset.page) : 0;
 
-  // 批注上右键：显示删除批注命令
+  // 批注上右键：显示批注操作命令
   const hitAnn = findAnnotationAt(e.clientX, e.clientY, pageEl);
   if (hitAnn) {
     showContextMenu(e.clientX, e.clientY, [
       { label: t("menu.jumpToAnnotation"), action: () => revealPdfAnnotation(hitAnn.id) },
+      { label: t("menu.copyAnnotation"), action: () => void copyAnnotationText(hitAnn) },
       { label: t("menu.deleteAnnotation"), action: () => void confirmAndDeleteAnnotation(hitAnn.id, "pdf") },
     ]);
     return;
@@ -3172,7 +3509,8 @@ pdfScroll.addEventListener("contextmenu", (e) => {
   const items: MenuEntry[] = [];
   if (sel && page && sel.page === page) {
     // 选中文字时只显示文本相关命令，不显示模式切换命令
-    items.push({ label: t("menu.highlightSelection"), action: () => createTextAnnotation(false) });
+    items.push({ label: t("menu.highlightSelection"), action: () => createTextAnnotation(false, "highlight") });
+    items.push({ label: t("menu.underlineSelection"), action: () => createTextAnnotation(false, "underline") });
     items.push({ label: t("menu.annotateSelection"), action: () => createTextAnnotation(true) });
     items.push({ label: t("menu.copySelection"), action: () => void copySelectedText() });
   } else {
@@ -3212,6 +3550,7 @@ function findAnnotationAt(
   clientX: number,
   clientY: number,
   pageEl: HTMLElement | null,
+  onlyWithText = false,
 ): Annotation | null {
   if (!pageEl) return null;
   const page = Number(pageEl.dataset.page);
@@ -3226,7 +3565,8 @@ function findAnnotationAt(
   const list = doc.annotations.filter((a) => a.page === page);
   for (let i = list.length - 1; i >= 0; i--) {
     const a = list[i];
-    if (a.type === "highlight" && a.rects && a.rects.length > 0) {
+    if (onlyWithText && !a.text.trim()) continue;
+    if ((a.type === "highlight" || a.type === "underline") && a.rects && a.rects.length > 0) {
       const pad = 2;
       if (
         a.rects.some(
@@ -3235,7 +3575,7 @@ function findAnnotationAt(
       ) {
         return a;
       }
-    } else if (a.type === "highlight" || a.type === "rect") {
+    } else if (a.type === "highlight" || a.type === "underline" || a.type === "rect") {
       const pad = 3;
       if (x >= a.x - pad && x <= a.x + a.w + pad && y >= a.y - pad && y <= a.y + a.h + pad) {
         return a;
@@ -3256,6 +3596,54 @@ function findAnnotationAt(
   }
   return null;
 }
+
+function showAnnotationHoverTip(ann: Annotation, clientX: number, clientY: number): void {
+  const text = ann.text.trim();
+  if (!text) {
+    hideAnnotationHoverTip();
+    return;
+  }
+  if (annHoverTip.textContent !== ann.text) annHoverTip.textContent = ann.text;
+  annHoverTip.hidden = false;
+  const rect = annHoverTip.getBoundingClientRect();
+  let left = clientX + 14;
+  let top = clientY + 16;
+  if (left + rect.width > window.innerWidth - 8) {
+    left = Math.max(8, window.innerWidth - rect.width - 8);
+  }
+  if (top + rect.height > window.innerHeight - 8) {
+    top = Math.max(8, clientY - rect.height - 12);
+  }
+  annHoverTip.style.left = `${left}px`;
+  annHoverTip.style.top = `${top}px`;
+}
+
+function hideAnnotationHoverTip(): void {
+  if (!annHoverTip.hidden) annHoverTip.hidden = true;
+}
+
+pdfScroll.addEventListener("mousemove", (e) => {
+  if (!viewer.hasDocument || !activePdfTab()) {
+    hideAnnotationHoverTip();
+    return;
+  }
+  const pageEl = (e.target as HTMLElement).closest<HTMLElement>(".page-shell");
+  if (!pageEl) {
+    hideAnnotationHoverTip();
+    return;
+  }
+  const hit = findAnnotationAt(e.clientX, e.clientY, pageEl, true);
+  if (hit && hit.text.trim()) showAnnotationHoverTip(hit, e.clientX, e.clientY);
+  else hideAnnotationHoverTip();
+});
+pdfScroll.addEventListener("mouseleave", hideAnnotationHoverTip);
+pdfScroll.addEventListener("scroll", hideAnnotationHoverTip, { passive: true });
+pdfScroll.addEventListener("click", (e) => {
+  if (e.button !== 0) return;
+  const target = e.target as HTMLElement;
+  if (target.closest(".page-crop")) return;
+  if (selectedId) selectAnnotation(null);
+});
 
 document.addEventListener(
   "mousedown",
@@ -4405,6 +4793,27 @@ for (const btn of document.querySelectorAll<HTMLButtonElement>("[data-theme-opti
 }
 applyTheme();
 
+/* ---------------- 批注删除确认开关 ---------------- */
+
+const toggleConfirmDelete = $<HTMLButtonElement>("toggle-confirm-delete");
+
+function applyConfirmDeleteSwitch(): void {
+  const enabled = isConfirmDeleteEnabled();
+  toggleConfirmDelete.setAttribute("aria-checked", enabled ? "true" : "false");
+  toggleConfirmDelete.classList.toggle("active", enabled);
+}
+
+toggleConfirmDelete.addEventListener("click", () => {
+  const next = !isConfirmDeleteEnabled();
+  try {
+    localStorage.setItem(CONFIRM_DELETE_KEY, next ? "1" : "0");
+  } catch {
+    // 忽略存储失败
+  }
+  applyConfirmDeleteSwitch();
+});
+applyConfirmDeleteSwitch();
+
 /* ---------------- 批注 / 笔记保存路径设置 ---------------- */
 
 const annotationDirValue = $<HTMLDivElement>("settings-annotation-dir");
@@ -4459,6 +4868,7 @@ function openSettings(): void {
   applyLanguageButton();
   applyStartupModeButtons();
   applyTheme();
+  applyConfirmDeleteSwitch();
   renderSaveDirSettings();
   settingsOverlay.hidden = false;
 }
@@ -5154,6 +5564,7 @@ function applyLanguage(): void {
   applyLanguageClass();
   applyLanguageButton();
   applyStartupModeButtons();
+  applyConfirmDeleteSwitch();
   renderSaveDirSettings();
   applyPanelLayout();
   applyNoteOrder();
@@ -5224,6 +5635,11 @@ window.addEventListener("keydown", (e) => {
     void openPdf();
     return;
   }
+  if (e.key === "Escape" && !colorEditorPopover.hidden) {
+    e.preventDefault();
+    closeColorEditor();
+    return;
+  }
   if (e.key === "Escape" && epubFootnotePopup) {
     closeEpubFootnotePopup();
     return;
@@ -5253,7 +5669,7 @@ window.addEventListener("keydown", (e) => {
   if (e.key === "Delete" || e.key === "Backspace") {
     if (selectedId) {
       e.preventDefault();
-      deleteAnnotation(selectedId);
+      void confirmAndDeleteAnnotation(selectedId, activeEpubTab() ? "epub" : "pdf");
     }
     return;
   }
@@ -5280,17 +5696,21 @@ window.addEventListener("keydown", (e) => {
   }
   const key = e.key.toLowerCase();
   if (activeEpubTab()) {
-    if (key === "h" && interactionMode === "text" && getEpubSelection()) {
-      createEpubAnnotation(false);
+    if (key === "h" || key === "u") {
+      const tool: TextAnnotationType = key === "h" ? "highlight" : "underline";
+      if (interactionMode !== "text") setInteractionMode("text");
+      if (getEpubSelection()) createEpubAnnotation(false, tool);
+      setTool(tool);
     }
     return;
   }
   if (!activePdfTab()) return;
   if (key === "v") setTool("select");
-  else if (key === "h") {
-    if (interactionMode === "browse") return;
-    if (textSelector.getSelection()) createTextAnnotation(false);
-    else setTool("highlight");
+  else if (key === "h" || key === "u") {
+    const tool: TextAnnotationType = key === "h" ? "highlight" : "underline";
+    if (interactionMode !== "text") setInteractionMode("text");
+    if (textSelector.getSelection()) createTextAnnotation(false, tool);
+    setTool(tool);
   } else if (key === "r") setTool("rect");
   else if (key === "p") setTool("ink");
   else if (key === "+" || key === "=") viewer.zoomBy(0.15);
