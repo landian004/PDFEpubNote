@@ -192,7 +192,6 @@ document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
   <header class="toolbar" id="toolbar">
     <div class="tb-group">
       <span id="doc-title" class="doc-title" data-i18n-title="toolbar.docTitleEmptyTip" data-i18n="toolbar.docTitleEmpty" title="尚未打开文件">未打开文件</span>
-      <button id="btn-close-file" class="btn" data-i18n-title="toolbar.closeFileTitle" data-i18n="toolbar.closeFile" title="关闭当前文件标签">关闭文件</button>
     </div>
     <div class="tb-divider"></div>
     <div class="tb-group tool-group" id="tool-group">
@@ -1666,10 +1665,6 @@ function syncCursorClasses(): void {
   pdfScroll.classList.toggle("select-text-mode", textSelectActive);
 }
 
-function updateToolbarState(): void {
-  $<HTMLButtonElement>("btn-close-file").disabled = !activeTab();
-}
-
 /** 根据当前标签与模式刷新 PDF 专用工具栏控件的可用状态 */
 function refreshToolbarDisabled(): void {
   const pdfActive = !!activePdfTab();
@@ -1907,7 +1902,6 @@ function renderTabs(): void {
     el.append(badge, title);
     list.append(el);
   }
-  updateToolbarState();
   persistOpenTabs();
 }
 
@@ -2533,7 +2527,6 @@ async function activateTab(id: string | null): Promise<void> {
   } else {
     showEpubTab(tab);
   }
-  updateToolbarState();
   updateStatusBar();
 }
 
@@ -2898,9 +2891,6 @@ $("btn-open-empty").addEventListener("click", () => void openPdf());
 $("btn-open-epub-empty").addEventListener("click", () => void openEpubFile());
 $("btn-open-note-empty").addEventListener("click", () => void openNoteFile());
 $("btn-new-note-empty").addEventListener("click", () => void createNewNoteInChosenDir());
-$("btn-close-file").addEventListener("click", () => {
-  if (activeTabId) void closeTab(activeTabId);
-});
 $("tab-add").addEventListener("click", () => {
   hideContextMenu();
   void activateTab(null);

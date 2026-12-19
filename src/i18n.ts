@@ -11,8 +11,6 @@ const zh: Dict = {
   "toolbar.openPdfTitle": "打开 PDF (Ctrl+O / ⌘O)",
   "toolbar.docTitleEmpty": "未打开文件",
   "toolbar.docTitleEmptyTip": "尚未打开文件",
-  "toolbar.closeFile": "关闭文件",
-  "toolbar.closeFileTitle": "关闭当前文件标签",
   "tool.select": "选择",
   "tool.highlight": "高亮",
   "tool.highlightTip": "高亮：文本选择模式下选中文字后点击可高亮所选文字",
@@ -198,7 +196,7 @@ const zh: Dict = {
   "confirm.deleteAnnotation": "确定要删除这条批注吗？此操作不可撤销。",
   "confirm.delete": "删除",
   "about.aria": "关于 PDFEpubNote",
-  "about.version": "版本 1.1.0",
+  "about.version": "版本 1.1.1",
   "about.desc1":
     "PDF 阅读与笔记软件：支持文字选择高亮与批注、区域批注、边距裁切与按文字自动裁切、左右/上下分屏批注与笔记、Markdown 实时预览与多文档标签。",
   "about.desc2":
@@ -318,8 +316,6 @@ const en: Dict = {
   "toolbar.openPdfTitle": "Open PDF (Ctrl+O / ⌘O)",
   "toolbar.docTitleEmpty": "No file open",
   "toolbar.docTitleEmptyTip": "No file opened yet",
-  "toolbar.closeFile": "Close File",
-  "toolbar.closeFileTitle": "Close current file tab",
   "tool.select": "Select",
   "tool.highlight": "Highlight",
   "tool.highlightTip": "Highlight: select text in text selection mode, then click to highlight it",
@@ -505,7 +501,7 @@ const en: Dict = {
   "confirm.deleteAnnotation": "Are you sure you want to delete this annotation? This cannot be undone.",
   "confirm.delete": "Delete",
   "about.aria": "About PDFEpubNote",
-  "about.version": "Version 1.1.0",
+  "about.version": "Version 1.1.1",
   "about.desc1":
     "PDF reading and note-taking app: text selection highlighting and annotation, region annotation, margin cropping and text-based auto crop, left/right and top/bottom split views for annotations and notes, live Markdown preview and multi-document tabs.",
   "about.desc2":
