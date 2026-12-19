@@ -19,6 +19,13 @@
   --mono: "Cascadia Code", Consolas, "SF Mono", Menlo, "DejaVu Sans Mono", "Noto Sans Mono CJK SC", monospace;
 }
 
+/* Linux 下批注编辑框与 Markdown 编辑框默认使用 Ubuntu / Ubuntu Mono，缺失时回退到 Noto / DejaVu */
+html.platform-linux {
+  --note-editor-font: "Ubuntu Mono", "DejaVu Sans Mono", "Noto Sans Mono CJK SC", "Noto Sans CJK SC", monospace;
+  --ann-font-family: "Ubuntu", "Noto Sans CJK SC", "Noto Sans SC", "WenQuanYi Micro Hei", "DejaVu Sans", sans-serif;
+  --mono: "Ubuntu Mono", "DejaVu Sans Mono", "Noto Sans Mono CJK SC", "Noto Sans CJK SC", monospace;
+}
+
 * {
   box-sizing: border-box;
 }

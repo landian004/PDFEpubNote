@@ -218,12 +218,26 @@ const EPUB_FONT_FAMILY_OPTIONS_HTML = EPUB_FONT_FAMILIES.map(
   (f) => `<option value="${f.value}" data-i18n="${f.labelKey}">${t(f.labelKey)}</option>`,
 ).join("");
 
+/** 是否运行在 Linux 桌面环境（WebKitGTK），用于在 Linux 下优先使用 Ubuntu 字体 */
+const IS_LINUX = /Linux/i.test(navigator.userAgent) && !/Android/i.test(navigator.userAgent);
+document.documentElement.classList.toggle("platform-linux", IS_LINUX);
+
+const LINUX_SANS_FONT_STACK =
+  '"Ubuntu", "Noto Sans CJK SC", "Noto Sans SC", "WenQuanYi Micro Hei", "DejaVu Sans", sans-serif';
+const LINUX_MONO_FONT_STACK =
+  '"Ubuntu Mono", "DejaVu Sans Mono", "Noto Sans Mono CJK SC", "Noto Sans CJK SC", monospace';
+
 const NOTE_EDITOR_FONTS: { value: string; labelKey: string; css: string }[] = [
   {
     value: "mono",
     labelKey: "notes.font.mono",
-    css: '"Cascadia Code", Consolas, "SF Mono", Menlo, "DejaVu Sans Mono", "Noto Sans Mono CJK SC", monospace',
+    css: IS_LINUX
+      ? LINUX_MONO_FONT_STACK
+      : '"Cascadia Code", Consolas, "SF Mono", Menlo, "DejaVu Sans Mono", "Noto Sans Mono CJK SC", monospace',
   },
+  ...(IS_LINUX
+    ? [{ value: "ubuntu", labelKey: "notes.font.ubuntu", css: LINUX_SANS_FONT_STACK }]
+    : []),
   {
     value: "msyh",
     labelKey: "notes.font.msyh",
@@ -261,7 +275,7 @@ const NOTE_EDITOR_FONT_OPTIONS_HTML = NOTE_EDITOR_FONTS.map(
 
 /** 批注文字字体选项（PDF / EPUB 批注面板共用，包含 monospace 等宽字体） */
 const ANN_FONT_FAMILIES: { value: string; labelKey: string; css: string }[] = [
-  { value: "default", labelKey: "ann.font.default", css: "var(--font)" },
+  { value: "default", labelKey: "ann.font.default", css: IS_LINUX ? LINUX_SANS_FONT_STACK : "var(--font)" },
   ...NOTE_EDITOR_FONTS,
 ];
 const ANN_FONT_OPTIONS_HTML = ANN_FONT_FAMILIES.map(
