@@ -1,6 +1,4 @@
 ﻿import "./style.css";
-import alipayImg from "./assets/alipay.jpg";
-import wechatPayImg from "./assets/wechat-pay.png";
 import { marked } from "marked";
 import DOMPurify from "dompurify";
 import { PdfViewer, type PdfReadingProgress, type Tool } from "./pdfView";
@@ -582,21 +580,6 @@ document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
         <p data-i18n="about.desc2">支持 EPUB 电子书阅读：可调整字体、字号、1–2 倍行间距与页边距，并提供与 PDF 相同的批注与笔记面板。</p>
         <p class="about-autosave" data-i18n="about.autosave">一切笔记都是自动保存</p>
         <p class="about-author" data-i18n="about.author">作者邮箱：854982774@qq.com</p>
-        <div class="about-support">
-          <div class="about-support-title" data-i18n="about.supportTitle">扫码支持作者</div>
-          <p class="about-support-desc" data-i18n="about.supportDesc">如果 PDFEpubNote 对你有帮助，欢迎扫码赞赏支持持续开发。</p>
-          <div class="about-pay-grid">
-            <div class="about-pay-card">
-              <img src="${wechatPayImg}" alt="微信支付收款码" data-i18n-alt="about.wechatPayAlt" />
-              <span class="about-pay-label" data-i18n="about.wechatPay">微信支付</span>
-            </div>
-            <div class="about-pay-card">
-              <img src="${alipayImg}" alt="支付宝收款码" data-i18n-alt="about.alipayAlt" />
-              <span class="about-pay-label" data-i18n="about.alipay">支付宝</span>
-            </div>
-          </div>
-          <p class="about-support-note" data-i18n="about.supportNote">赞赏完全自愿，不影响软件任何功能。</p>
-        </div>
       </div>
       <div class="about-footer">
         <button id="about-close" class="btn primary" data-i18n="about.ok">确定</button>
