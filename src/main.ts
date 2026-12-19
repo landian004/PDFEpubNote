@@ -257,6 +257,15 @@ const NOTE_EDITOR_FONT_OPTIONS_HTML = NOTE_EDITOR_FONTS.map(
   (f) => `<option value="${f.value}" data-i18n="${f.labelKey}">${t(f.labelKey)}</option>`,
 ).join("");
 
+/** 批注文字字体选项（PDF / EPUB 批注面板共用，包含 monospace 等宽字体） */
+const ANN_FONT_FAMILIES: { value: string; labelKey: string; css: string }[] = [
+  { value: "default", labelKey: "ann.font.default", css: "var(--font)" },
+  ...NOTE_EDITOR_FONTS,
+];
+const ANN_FONT_OPTIONS_HTML = ANN_FONT_FAMILIES.map(
+  (f) => `<option value="${f.value}" data-i18n="${f.labelKey}">${t(f.labelKey)}</option>`,
+).join("");
+
 document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
   <header class="toolbar" id="toolbar">
     <div class="tb-group">
@@ -374,6 +383,9 @@ document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
           <button class="btn small ann-collapse-btn" id="ann-collapse-toggle" data-i18n="ann.collapseAll" data-i18n-title="ann.collapseAllTitle" title="折叠全部批注文字框">全部折叠</button>
           <label class="font-size-wrap ann-font-size-wrap" data-i18n-title="ann.fontSizeTitle" title="批注文字字号大小"><span data-i18n="ann.fontSize">批注字号</span>
             <select class="ann-font-size-select" id="ann-font-size">${FONT_OPTIONS_HTML}</select>
+          </label>
+          <label class="font-family-wrap ann-font-family-wrap" data-i18n-title="ann.fontFamilyTitle" title="批注文字字体"><span data-i18n="ann.fontFamily">批注字体</span>
+            <select class="ann-font-family-select" id="ann-font-family">${ANN_FONT_OPTIONS_HTML}</select>
           </label>
         </div>
         <div id="ann-list" class="ann-list"></div>
@@ -494,6 +506,9 @@ document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
             <label class="font-size-wrap ann-font-size-wrap" data-i18n-title="ann.fontSizeTitle" title="批注文字字号大小"><span data-i18n="ann.fontSize">批注字号</span>
               <select class="ann-font-size-select" id="epub-ann-font-size">${FONT_OPTIONS_HTML}</select>
             </label>
+            <label class="font-family-wrap ann-font-family-wrap" data-i18n-title="ann.fontFamilyTitle" title="批注文字字体"><span data-i18n="ann.fontFamily">批注字体</span>
+              <select class="ann-font-family-select" id="epub-ann-font-family">${ANN_FONT_OPTIONS_HTML}</select>
+            </label>
           </div>
           <div id="epub-ann-list" class="ann-list"></div>
           <div id="epub-ann-empty" class="ann-empty" data-i18n-html="epub.annEmpty">
@@ -553,6 +568,7 @@ document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
       </div>
     </div>
     <div class="status-right">
+      <button id="btn-toggle-ann-toolbar" class="status-btn status-toolbar-toggle" data-i18n-title="status.annToolbarToggleTitle" title="隐藏或显示批注工具栏" hidden>隐藏批注工具栏</button>
       <button id="btn-toggle-epub-toolbar" class="status-btn status-toolbar-toggle" title="隐藏或显示 EPUB 页面工具栏" hidden>隐藏EPUB工具栏</button>
       <button id="btn-toggle-md-toolbar" class="status-btn status-toolbar-toggle" title="隐藏或显示 Markdown 工具栏" hidden>隐藏Markdown工具栏</button>
       <button id="btn-toggle-toolbar" class="status-btn status-toolbar-toggle" data-i18n-title="status.toolbarToggleTitle" title="隐藏或显示顶部工具栏">隐藏工具栏</button>
@@ -1811,6 +1827,23 @@ for (const sel of document.querySelectorAll<HTMLSelectElement>(".ann-font-size-s
   sel.addEventListener("change", () => applyAnnFontSize(Number(sel.value)));
 }
 
+const ANN_FONT_FAMILY_KEY = "pdfnote:annFontFamily";
+
+/** 批注文字字体设置（PDF / EPUB 批注面板共用，可选 monospace） */
+function applyAnnFontFamily(value: string): void {
+  const font = ANN_FONT_FAMILIES.find((f) => f.value === value) ?? ANN_FONT_FAMILIES[0];
+  document.documentElement.style.setProperty("--ann-font-family", font.css);
+  for (const sel of document.querySelectorAll<HTMLSelectElement>(".ann-font-family-select")) {
+    sel.value = font.value;
+  }
+  localStorage.setItem(ANN_FONT_FAMILY_KEY, font.value);
+  for (const ta of document.querySelectorAll<HTMLTextAreaElement>(".ann-text")) autoGrow(ta);
+}
+
+for (const sel of document.querySelectorAll<HTMLSelectElement>(".ann-font-family-select")) {
+  sel.addEventListener("change", () => applyAnnFontFamily(sel.value));
+}
+
 /* ---------------- 工具栏与模式 ---------------- */
 
 function syncCursorClasses(): void {
@@ -2191,6 +2224,16 @@ function updateMarkdownToolbarToggleVisibility(): void {
   applyMarkdownToolbarVisibility();
 }
 
+/** 批注面板可见时，状态栏显示批注工具栏显隐按钮 */
+function updateAnnToolbarToggleVisibility(): void {
+  const tab = activeTab();
+  const available =
+    !!tab &&
+    ((tab.kind === "pdf" && !$("tab-annotations").hidden) ||
+      (tab.kind === "epub" && !$("epub-tab-annotations").hidden));
+  $("btn-toggle-ann-toolbar").hidden = !available;
+}
+
 function activeMarkdownEditor(): HTMLTextAreaElement | null {
   const tab = activeTab();
   if (!tab) return null;
@@ -2236,6 +2279,7 @@ function updateStatusBar(): void {
   if (mdEditor) updateMarkdownStatusLine(mdEditor);
   else $("status-md-info").hidden = true;
   updateMarkdownToolbarToggleVisibility();
+  updateAnnToolbarToggleVisibility();
   if (isPdf) {
     const page = viewer.getCurrentPage();
     const input = $<HTMLInputElement>("status-page-input");
@@ -4734,6 +4778,26 @@ $("btn-toggle-md-toolbar").addEventListener("click", () => {
   refreshAllMarkdownEditorOverlays(true);
 });
 
+/* ---------------- 批注工具栏显隐 ---------------- */
+
+const ANN_TOOLBAR_KEY = "pdfnote:annToolbarHidden";
+let annToolbarHidden = localStorage.getItem(ANN_TOOLBAR_KEY) === "1";
+
+function applyAnnToolbarVisibility(): void {
+  $("app").classList.toggle("ann-toolbar-hidden", annToolbarHidden);
+  const btn = $("btn-toggle-ann-toolbar");
+  btn.textContent = annToolbarHidden ? t("status.annToolbarShow") : t("status.annToolbarHide");
+  btn.title = annToolbarHidden
+    ? t("status.annToolbarShowTitle")
+    : t("status.annToolbarHideTitle");
+}
+applyAnnToolbarVisibility();
+$("btn-toggle-ann-toolbar").addEventListener("click", () => {
+  annToolbarHidden = !annToolbarHidden;
+  localStorage.setItem(ANN_TOOLBAR_KEY, annToolbarHidden ? "1" : "0");
+  applyAnnToolbarVisibility();
+});
+
 /* ---------------- 关于 ---------------- */
 
 /* ---------------- 确认弹窗 ---------------- */
@@ -5631,6 +5695,7 @@ function applyLanguage(): void {
   applyAnnotationCollapseState();
   applyEpubToolbarVisibility();
   applyMarkdownToolbarVisibility();
+  applyAnnToolbarVisibility();
   applyToolbarVisibilityLabels();
   syncUntitledNoteTitles();
   renderTabs();
@@ -5787,6 +5852,7 @@ window.addEventListener("beforeunload", () => {
 applyFontSize(Number(localStorage.getItem(FONT_SIZE_KEY)) || 13);
 applyNoteEditorFont(localStorage.getItem(NOTE_EDITOR_FONT_KEY) || "mono");
 applyAnnFontSize(Number(localStorage.getItem(ANN_FONT_SIZE_KEY)) || 13);
+applyAnnFontFamily(localStorage.getItem(ANN_FONT_FAMILY_KEY) || "default");
 setTool("select");
 setInteractionMode("text");
 renderAnnotationList();

@@ -6,6 +6,7 @@
   --note-editor-font: var(--mono);
   --note-line-height: 1.7;
   --ann-font-size: 13px;
+  --ann-font-family: var(--font);
   --bg: #eef1f5;
   --panel-bg: #ffffff;
   --border: #e2e8f0;
@@ -2007,12 +2008,22 @@ body.resizing .workspace.panel-bottom .notes-split::after {
   display: flex;
   align-items: center;
   justify-content: flex-end;
+  flex-wrap: wrap;
   gap: 8px;
   flex-shrink: 0;
 }
 
-.ann-toolbar .ann-font-size-wrap {
+.ann-toolbar .ann-font-size-wrap,
+.ann-toolbar .ann-font-family-wrap {
   margin-left: 0;
+}
+
+.ann-toolbar .ann-font-family-wrap select {
+  max-width: 96px;
+}
+
+#app.ann-toolbar-hidden .ann-toolbar {
+  display: none;
 }
 
 .ann-list {
@@ -2094,7 +2105,7 @@ body.resizing .workspace.panel-bottom .notes-split::after {
   border: 1px solid transparent;
   border-radius: 6px;
   background: #f6f8fa;
-  font-family: inherit;
+  font-family: var(--ann-font-family);
   font-size: var(--ann-font-size);
   line-height: 1.55;
   color: var(--text);
@@ -2129,6 +2140,7 @@ body.resizing .workspace.panel-bottom .notes-split::after {
   border-left: 2px solid #fdba74;
   border-radius: 3px;
   background: #fff7ed;
+  font-family: var(--ann-font-family);
   font-size: var(--ann-font-size);
   line-height: 1.55;
   color: #7c2d12;
