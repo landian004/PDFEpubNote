@@ -176,6 +176,91 @@ body.resizing-y {
   background: #1d4ed8;
 }
 
+.text-color-candidates {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.text-color-candidates[hidden] {
+  display: none;
+}
+
+.color-candidate-btn {
+  width: 26px;
+  height: 18px;
+  padding: 0;
+  border-radius: 4px;
+  border: 1px solid rgba(15, 23, 42, 0.18);
+  box-shadow: none;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.color-candidate-btn:hover {
+  border-color: #64748b;
+}
+
+.color-candidate-btn.active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.25);
+}
+
+.color-editor-popover {
+  position: fixed;
+  z-index: 350;
+  width: 196px;
+  padding: 10px;
+  background: var(--panel-bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.18);
+}
+
+.color-editor-popover[hidden] {
+  display: none;
+}
+
+.color-editor-title {
+  margin-bottom: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.color-editor-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.color-editor-row input[type="color"] {
+  width: 52px;
+  height: 32px;
+  padding: 2px;
+  border: 1px solid #d5dce5;
+  border-radius: 6px;
+  background: #ffffff;
+  cursor: pointer;
+}
+
+.color-editor-value {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--text-soft);
+}
+
+.color-editor-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.color-input[hidden] {
+  display: none;
+}
+
 .color-input {
   width: 30px;
   height: 30px;
@@ -327,6 +412,39 @@ body.resizing-y {
   border-color: #93c5fd;
   color: #1d4ed8;
   font-weight: 600;
+}
+
+.toggle-switch {
+  position: relative;
+  width: 44px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: #cbd5e1;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.15s;
+}
+
+.toggle-switch .toggle-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.25);
+  transition: transform 0.15s;
+}
+
+.toggle-switch[aria-checked="true"] {
+  background: var(--accent);
+}
+
+.toggle-switch[aria-checked="true"] .toggle-knob {
+  transform: translateX(20px);
 }
 
 .settings-path-row {
@@ -755,6 +873,35 @@ body.resizing .note-tab-splitter {
 .epub-highlight.selected {
   outline: 2px solid #2563eb;
   outline-offset: 1px;
+}
+
+.epub-highlight.epub-underline {
+  background: transparent !important;
+  padding: 0;
+  border-radius: 0;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 2px;
+}
+
+.ann-hover-tip {
+  position: fixed;
+  z-index: 400;
+  max-width: 320px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.92);
+  color: #ffffff;
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+  pointer-events: none;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.28);
+}
+
+.ann-hover-tip[hidden] {
+  display: none;
 }
 
 .epub-header {
@@ -1796,7 +1943,7 @@ body.resizing .workspace.panel-bottom .notes-split::after {
 }
 
 .panel-layout-btn {
-  margin-left: auto;
+  margin-left: 0;
   height: 26px;
   padding: 0 9px;
   border: 1px solid #d5dce5;
@@ -1813,6 +1960,11 @@ body.resizing .workspace.panel-bottom .notes-split::after {
   background: #f4f6f9;
   border-color: #b9c3d0;
   color: #1d4ed8;
+}
+
+/* 只让分屏切换按钮靠右，互换按钮紧随其右 */
+.panel-tabs .panel-tab + .panel-layout-btn {
+  margin-left: auto;
 }
 
 .save-state {
@@ -1843,7 +1995,7 @@ body.resizing .workspace.panel-bottom .notes-split::after {
   flex-shrink: 0;
 }
 
-.ann-font-size-wrap {
+.ann-toolbar .ann-font-size-wrap {
   margin-left: 0;
 }
 
@@ -1851,6 +2003,11 @@ body.resizing .workspace.panel-bottom .notes-split::after {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+/* 留出底部滚动空间，使最后一条批注也能滚动到窗格中间与顶部 */
+.ann-list:not(:empty) {
+  padding-bottom: 55vh;
 }
 
 .ann-item {
@@ -1929,6 +2086,11 @@ body.resizing .workspace.panel-bottom .notes-split::after {
   outline: none;
   user-select: text;
   overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.ann-text::-webkit-scrollbar {
+  display: none;
 }
 
 .ann-text:hover {

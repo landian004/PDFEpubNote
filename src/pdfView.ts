@@ -14,7 +14,7 @@ import {
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
 
-export type Tool = "select" | "highlight" | "rect" | "ink" | "crop";
+export type Tool = "select" | "highlight" | "underline" | "rect" | "ink" | "crop";
 
 export interface OutlineEntry {
   title: string;
