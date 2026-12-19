@@ -1836,6 +1836,9 @@ function syncCursorClasses(): void {
   const textSelectActive = interactionMode === "text" && isSelectLike;
   pdfScroll.classList.toggle("browse-mode", browseActive);
   pdfScroll.classList.toggle("select-text-mode", textSelectActive);
+  const epubReader = $("epub-reader");
+  epubReader.classList.toggle("browse-mode", browseActive);
+  epubReader.classList.toggle("select-text-mode", textSelectActive);
 }
 
 /** 高亮 / 下划线工具显示 3 个候选颜色按钮，其余工具显示单一颜色选择器 */
@@ -1896,15 +1899,18 @@ function refreshToolbarDisabled(): void {
   const epubActive = !!activeEpubTab();
   for (const btn of document.querySelectorAll<HTMLButtonElement>(".tool-btn")) {
     const tool = btn.dataset.tool as Tool;
-    if (isTextAnnotationTool(tool)) {
-      // 高亮 / 下划线点击后会进入文本选择模式，PDF 与 EPUB 均可用
+    if (tool === "select" || isTextAnnotationTool(tool)) {
+      // 选择 / 高亮 / 下划线在 PDF 与 EPUB 中均可用
       btn.disabled = !(pdfActive || epubActive);
     } else {
       btn.disabled = !pdfActive;
     }
   }
-  const selector = ".mode-btn, #btn-zoom-in, #btn-zoom-out, #btn-fit, #btn-crop";
-  for (const el of document.querySelectorAll<HTMLButtonElement>(selector)) {
+  for (const el of document.querySelectorAll<HTMLButtonElement>(".mode-btn")) {
+    el.disabled = !(pdfActive || epubActive);
+  }
+  const pdfOnlySelector = "#btn-zoom-in, #btn-zoom-out, #btn-fit, #btn-crop";
+  for (const el of document.querySelectorAll<HTMLButtonElement>(pdfOnlySelector)) {
     el.disabled = !pdfActive;
   }
   $<HTMLButtonElement>("btn-toggle-panel").disabled = !(pdfActive || epubActive);
@@ -1939,6 +1945,10 @@ function setInteractionMode(mode: InteractionMode): void {
     // 浏览模式下不可使用文本批注工具
     if (isTextAnnotationTool(currentTool)) setTool("select");
     textSelector.clear();
+    if (activeEpubTab()) {
+      window.getSelection()?.removeAllRanges();
+      epubSelection = null;
+    }
     hideContextMenu();
   }
   pdfScroll.classList.remove("panning");
@@ -3244,7 +3254,14 @@ $("epub-font-family").addEventListener("change", () => applyEpubSettings(true));
 $("epub-font-size").addEventListener("change", () => applyEpubSettings(true));
 $("epub-line-height").addEventListener("input", () => applyEpubSettings(true));
 $("epub-margin").addEventListener("change", () => applyEpubSettings(true));
+let suppressEpubClick = false;
 $("epub-content").addEventListener("click", (e) => {
+  if (suppressEpubClick) {
+    suppressEpubClick = false;
+    e.preventDefault();
+    e.stopPropagation();
+    return;
+  }
   const target = e.target as HTMLElement;
   const link = target.closest<HTMLAnchorElement>("a");
   if (link) {
@@ -3264,6 +3281,38 @@ $("epub-reader").addEventListener("mousedown", (e) => {
   if (e.button !== 0) return;
   const target = e.target as HTMLElement;
   if (!target.closest(".epub-content") && selectedId) selectEpubAnnotation(null);
+});
+// EPUB 浏览模式：按住左键拖拽滚动阅读区
+$("epub-reader").addEventListener("mousedown", (e) => {
+  if (e.button !== 0 || interactionMode !== "browse" || currentTool !== "select") return;
+  if (!activeEpubTab()) return;
+  const reader = $("epub-reader");
+  e.preventDefault();
+  hideContextMenu();
+  const startX = e.clientX;
+  const startY = e.clientY;
+  const startLeft = reader.scrollLeft;
+  const startTop = reader.scrollTop;
+  let moved = false;
+  reader.classList.add("panning");
+  const onMove = (ev: MouseEvent): void => {
+    if (Math.abs(ev.clientX - startX) > 3 || Math.abs(ev.clientY - startY) > 3) moved = true;
+    reader.scrollLeft = startLeft - (ev.clientX - startX);
+    reader.scrollTop = startTop - (ev.clientY - startY);
+  };
+  const onUp = (): void => {
+    reader.classList.remove("panning");
+    window.removeEventListener("mousemove", onMove);
+    window.removeEventListener("mouseup", onUp);
+    if (moved) {
+      suppressEpubClick = true;
+      window.setTimeout(() => {
+        suppressEpubClick = false;
+      }, 0);
+    }
+  };
+  window.addEventListener("mousemove", onMove);
+  window.addEventListener("mouseup", onUp);
 });
 $("epub-content").addEventListener("mouseup", () => {
   if (!activeEpubTab()) return;
@@ -5696,7 +5745,8 @@ window.addEventListener("keydown", (e) => {
   }
   const key = e.key.toLowerCase();
   if (activeEpubTab()) {
-    if (key === "h" || key === "u") {
+    if (key === "v") setTool("select");
+    else if (key === "h" || key === "u") {
       const tool: TextAnnotationType = key === "h" ? "highlight" : "underline";
       if (interactionMode !== "text") setInteractionMode("text");
       if (getEpubSelection()) createEpubAnnotation(false, tool);
