@@ -3018,13 +3018,17 @@ $("status-page-input").addEventListener("change", () => {
   input.value = String(viewer.getCurrentPage());
 });
 
+const TOOLBAR_KEY = "pdfnote:toolbarHidden";
+let toolbarHidden = localStorage.getItem(TOOLBAR_KEY) === "1";
+
 function applyToolbarVisibilityLabels(): void {
-  const hidden = document.getElementById("app")!.classList.contains("toolbar-hidden");
-  $("btn-toggle-toolbar").textContent = hidden ? t("status.toolbarShow") : t("status.toolbarHide");
+  document.getElementById("app")!.classList.toggle("toolbar-hidden", toolbarHidden);
+  $("btn-toggle-toolbar").textContent = toolbarHidden ? t("status.toolbarShow") : t("status.toolbarHide");
 }
 applyToolbarVisibilityLabels();
 $("btn-toggle-toolbar").addEventListener("click", () => {
-  document.getElementById("app")!.classList.toggle("toolbar-hidden");
+  toolbarHidden = !toolbarHidden;
+  localStorage.setItem(TOOLBAR_KEY, toolbarHidden ? "1" : "0");
   applyToolbarVisibilityLabels();
 });
 
