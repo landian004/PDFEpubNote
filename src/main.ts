@@ -3212,6 +3212,7 @@ $("tab-bar").addEventListener("contextmenu", (e) => {
     return;
   }
   showContextMenu(e.clientX, e.clientY, [
+    { label: t("menu.openStartPage"), action: () => void activateTab(null) },
     { label: t("menu.closeAllTabs"), action: () => void closeAllTabs() },
   ]);
 });
