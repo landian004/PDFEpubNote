@@ -204,7 +204,7 @@ const zh: Dict = {
   "confirm.deleteAnnotation": "确定要删除这条批注吗？此操作不可撤销。",
   "confirm.delete": "删除",
   "about.aria": "关于 PDFEpubNote",
-  "about.version": "版本 1.1.5",
+  "about.version": "版本 1.1.6",
   "about.desc1":
     "PDF 阅读与笔记软件：支持文字选择高亮与批注、区域批注、边距裁切与按文字自动裁切、左右/上下分屏批注与笔记、Markdown 实时预览与多文档标签。",
   "about.desc2":
@@ -245,6 +245,7 @@ const zh: Dict = {
   "menu.textMode": "文本选择模式",
   "menu.browseMode": "浏览模式（拖拽页面）",
   "menu.closeTab": "关闭",
+  "menu.openStartPage": "打开起始空白页",
   "menu.closeAllTabs": "关闭所有选项卡",
   "menu.moveTabLeft": "左移",
   "menu.moveTabRight": "右移",
@@ -515,7 +516,7 @@ const en: Dict = {
   "confirm.deleteAnnotation": "Are you sure you want to delete this annotation? This cannot be undone.",
   "confirm.delete": "Delete",
   "about.aria": "About PDFEpubNote",
-  "about.version": "Version 1.1.5",
+  "about.version": "Version 1.1.6",
   "about.desc1":
     "PDF reading and note-taking app: text selection highlighting and annotation, region annotation, margin cropping and text-based auto crop, left/right and top/bottom split views for annotations and notes, live Markdown preview and multi-document tabs.",
   "about.desc2":
@@ -556,6 +557,7 @@ const en: Dict = {
   "menu.textMode": "Text Selection Mode",
   "menu.browseMode": "Browse Mode (drag to pan)",
   "menu.closeTab": "Close",
+  "menu.openStartPage": "Open Start Page",
   "menu.closeAllTabs": "Close All Tabs",
   "menu.moveTabLeft": "Move Left",
   "menu.moveTabRight": "Move Right",
