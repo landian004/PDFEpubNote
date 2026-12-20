@@ -205,19 +205,6 @@ const EPUB_LINE_KEY = "pdfnote:epubLineHeight";
 const EPUB_FAMILY_KEY = "pdfnote:epubFontFamily";
 const EPUB_MARGIN_KEY = "pdfnote:epubMargin";
 const EPUB_MARGINS = [24, 48, 72, 96];
-const EPUB_FONT_FAMILIES: { labelKey: string; value: string; css: string }[] = [
-  { labelKey: "epub.font.serif", value: "serif", css: 'Georgia, "Songti SC", "SimSun", "Noto Serif CJK SC", "Noto Serif SC", "Source Han Serif SC", "Microsoft YaHei", serif' },
-  { labelKey: "epub.font.simsun", value: "simsun", css: '"SimSun", "Songti SC", "Noto Serif CJK SC", "Source Han Serif SC", serif' },
-  { labelKey: "epub.font.yahei", value: "yahei", css: '"SimHei", "Heiti SC", "PingFang SC", "Noto Sans CJK SC", "Noto Sans SC", sans-serif' },
-  { labelKey: "epub.font.msyh", value: "msyh", css: '"Microsoft YaHei", "微软雅黑", "PingFang SC", "Noto Sans CJK SC", "Noto Sans SC", sans-serif' },
-  { labelKey: "epub.font.kaiti", value: "kaiti", css: '"KaiTi", "STKaiti", "Kaiti SC", "AR PL UKai CN", "Noto Serif CJK SC", serif' },
-  { labelKey: "epub.font.fangsong", value: "fangsong", css: '"FangSong", "STFangsong", "FangSong_GB2312", "Noto Serif CJK SC", serif' },
-  { labelKey: "epub.font.dengxian", value: "dengxian", css: '"DengXian", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Noto Sans SC", sans-serif' },
-];
-const EPUB_FONT_FAMILY_OPTIONS_HTML = EPUB_FONT_FAMILIES.map(
-  (f) => `<option value="${f.value}" data-i18n="${f.labelKey}">${t(f.labelKey)}</option>`,
-).join("");
-
 /** 是否运行在 Linux 桌面环境（WebKitGTK），用于在 Linux 下优先使用 Ubuntu 字体 */
 const IS_LINUX = /Linux/i.test(navigator.userAgent) && !/Android/i.test(navigator.userAgent);
 document.documentElement.classList.toggle("platform-linux", IS_LINUX);
@@ -236,6 +223,25 @@ const LINUX_MONO_FONT_STACK =
   '"Ubuntu Mono", "DejaVu Sans Mono", "Noto Sans Mono CJK SC", "Noto Sans CJK SC", monospace';
 const PINGFANG_FONT_STACK =
   '"PingFang SC", "Hiragino Sans GB", "Heiti SC", "Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans SC", sans-serif';
+
+const EPUB_FONT_FAMILIES: { labelKey: string; value: string; css: string }[] = [
+  { labelKey: "epub.font.serif", value: "serif", css: 'Georgia, "Songti SC", "SimSun", "Noto Serif CJK SC", "Noto Serif SC", "Source Han Serif SC", "Microsoft YaHei", serif' },
+  ...(IS_LINUX
+    ? [{ labelKey: "epub.font.ubuntu", value: "ubuntu", css: LINUX_SANS_FONT_STACK }]
+    : []),
+  ...(IS_MAC
+    ? [{ labelKey: "epub.font.pingfang", value: "pingfang", css: PINGFANG_FONT_STACK }]
+    : []),
+  { labelKey: "epub.font.simsun", value: "simsun", css: '"SimSun", "Songti SC", "Noto Serif CJK SC", "Source Han Serif SC", serif' },
+  { labelKey: "epub.font.yahei", value: "yahei", css: '"SimHei", "Heiti SC", "PingFang SC", "Noto Sans CJK SC", "Noto Sans SC", sans-serif' },
+  { labelKey: "epub.font.msyh", value: "msyh", css: '"Microsoft YaHei", "微软雅黑", "PingFang SC", "Noto Sans CJK SC", "Noto Sans SC", sans-serif' },
+  { labelKey: "epub.font.kaiti", value: "kaiti", css: '"KaiTi", "STKaiti", "Kaiti SC", "AR PL UKai CN", "Noto Serif CJK SC", serif' },
+  { labelKey: "epub.font.fangsong", value: "fangsong", css: '"FangSong", "STFangsong", "FangSong_GB2312", "Noto Serif CJK SC", serif' },
+  { labelKey: "epub.font.dengxian", value: "dengxian", css: '"DengXian", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Noto Sans SC", sans-serif' },
+];
+const EPUB_FONT_FAMILY_OPTIONS_HTML = EPUB_FONT_FAMILIES.map(
+  (f) => `<option value="${f.value}" data-i18n="${f.labelKey}">${t(f.labelKey)}</option>`,
+).join("");
 
 const NOTE_EDITOR_FONTS: { value: string; labelKey: string; css: string }[] = [
   {

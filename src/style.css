@@ -2630,6 +2630,10 @@ html.lang-zh .md-editor-mirror-content .ed-ws-space {
   color: var(--text);
   user-select: text;
   word-break: break-word;
+  /* WebKitGTK 在预览内容溢出滚动时启用合成滚动层，抗锯齿渲染可避免文字变粗发虚 */
+  font-weight: 400;
+  font-synthesis-weight: none;
+  -webkit-font-smoothing: antialiased;
 }
 
 .markdown-body[hidden] {
