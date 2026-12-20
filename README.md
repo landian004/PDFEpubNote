@@ -1,6 +1,6 @@
 # PDFEpubNote
 
-PDFEpubNote 是一款本地 PDF / EPUB 阅读与笔记软件，支持 **Windows / Linux / macOS**，版本 **1.1.8**。
+PDFEpubNote 是一款本地 PDF / EPUB 阅读与笔记软件，支持 **Windows / Linux / macOS**，版本 **1.1.9**。
 
 它将“阅读、批注、记笔记”放在同一个窗口里：左侧阅读文档，右侧分屏显示批注与 Markdown 笔记；批注和笔记以侧车文件保存在原文档旁，**绝不修改原始 PDF / EPUB 文件**。界面支持中文 / English 随时切换。
 
@@ -78,7 +78,7 @@ PDFEpubNote 是一款本地 PDF / EPUB 阅读与笔记软件，支持 **Windows 
 
 ### Windows（x64）
 
-发行包（`release/PDFEpubNote-v1.1.8-win-x64` 或 `release/PDFEpubNote-v1.1.8-win-x64.zip`）包含：
+发行包（`release/PDFEpubNote-v1.1.9-win-x64` 或 `release/PDFEpubNote-v1.1.9-win-x64.zip`）包含：
 
 | 文件 | 说明 |
 | --- | --- |
@@ -99,11 +99,11 @@ PDFEpubNote 是一款本地 PDF / EPUB 阅读与笔记软件，支持 **Windows 
 
 ### Linux（x64 `.deb`）
 
-安装包路径：`release/linux-x64/PDFEpubNote_1.1.8_amd64.deb`
+安装包路径：`release/linux-x64/PDFEpubNote_1.1.9_amd64.deb`
 
 ```bash
 # Debian / Ubuntu 等使用 apt 的发行版
-sudo apt install ./PDFEpubNote_1.1.8_amd64.deb
+sudo apt install ./PDFEpubNote_1.1.9_amd64.deb
 ```
 
 安装完成后可在应用菜单中找到 **PDFEpubNote**，或直接运行 `PDFEpubNote`。安装包已内置 `libpdfium.so`（位于 `/usr/lib/PDFEpubNote/vendor/linux-x64/`），无需额外安装 PDFium。
@@ -116,7 +116,7 @@ sudo apt install libwebkit2gtk-4.1-0 libgtk-3-0
 
 ### macOS（Apple Silicon `.dmg`）
 
-安装包路径：`release/macos-arm64/PDFEpubNote_1.1.8_aarch64.dmg`
+安装包路径：`release/macos-arm64/PDFEpubNote_1.1.9_aarch64.dmg`
 
 1. 打开 `.dmg`，将 `PDFEpubNote.app` 拖入“应用程序”文件夹。
 2. 首次打开时，由于安装包尚未进行 Apple 开发者签名与公证，系统可能提示“无法验证开发者”或“已损坏”：
@@ -246,8 +246,8 @@ npm run tauri build -- --target aarch64-apple-darwin --bundles dmg --config src-
 
 仓库内置工作流 `.github/workflows/build-desktop.yml`，可在 GitHub Actions 页面手动触发（`workflow_dispatch`），推送 `main` 分支相关源码变更时也会自动运行。构建完成后可在该次运行的 Artifacts 中下载：
 
-- `PDFEpubNote-linux-x64-deb`（内含 `PDFEpubNote_1.1.8_amd64.deb`）
-- `PDFEpubNote-macos-apple-silicon-dmg`（内含 `PDFEpubNote_1.1.8_aarch64.dmg`）
+- `PDFEpubNote-linux-x64-deb`（内含 `PDFEpubNote_1.1.9_amd64.deb`）
+- `PDFEpubNote-macos-apple-silicon-dmg`（内含 `PDFEpubNote_1.1.9_aarch64.dmg`）
 
 ## 已知限制与注意事项
 
