@@ -1,6 +1,6 @@
 [package]
 name = "pdf-note"
-version = "1.1.9"
+version = "1.1.10"
 description = "PDF note taking app"
 edition = "2021"
 
