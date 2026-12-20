@@ -66,7 +66,7 @@ PDFEpubNote 是一款本地 PDF / EPUB 阅读与笔记软件，支持 **Windows 
 
 - **Windows**：Windows 10 / Windows 11 64 位；需要安装 **Microsoft Edge WebView2 Runtime**（Windows 11 通常自带；Windows 10 多数已随 Edge 安装）。
 - **Linux**：x64 桌面发行版，需具备 GTK 3 与 WebKitGTK 4.1 运行库（`.deb` 安装时会自动拉取 `libwebkit2gtk-4.1-0`、`libgtk-3-0` 等依赖）。Linux 下批注编辑框默认使用 Ubuntu 字体、Markdown 编辑框默认使用 Ubuntu Mono 字体（未安装时自动回退到 Noto Sans CJK / DejaVu 等系统字体），字体下拉中也提供 Ubuntu 选项。
-- **macOS**：Apple Silicon（M1 / M2 / M3 / M4 等 arm64）机型，macOS 11.0 及以上。
+- **macOS**：Apple Silicon（M1 / M2 / M3 / M4 等 arm64）机型，macOS 11.0 及以上；字体下拉提供 PingFang SC（苹方）选项。
 - 当前发布版不支持 32 位系统，也不提供 Intel 版 macOS 包。
 
 ## 下载与运行

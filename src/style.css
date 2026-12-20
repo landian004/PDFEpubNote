@@ -815,6 +815,9 @@ body.resizing .note-tab-splitter {
   background: #fafbfc;
   font-family: var(--note-editor-font);
   font-size: var(--note-font-size);
+  font-weight: 400;
+  font-synthesis-weight: none;
+  -webkit-font-smoothing: antialiased;
   line-height: var(--note-line-height);
   color: var(--text);
   resize: none;
@@ -2114,6 +2117,9 @@ body.resizing .workspace.panel-bottom .notes-split::after {
   background: #f6f8fa;
   font-family: var(--ann-font-family);
   font-size: var(--ann-font-size);
+  font-weight: 400;
+  font-synthesis-weight: none;
+  -webkit-font-smoothing: antialiased;
   line-height: 1.55;
   color: var(--text);
   resize: none;
@@ -2321,6 +2327,9 @@ body.resizing-y .notes-split::after {
   background: #fafbfc;
   font-family: var(--note-editor-font);
   font-size: var(--note-font-size);
+  font-weight: 400;
+  font-synthesis-weight: none;
+  -webkit-font-smoothing: antialiased;
   line-height: var(--note-line-height);
   color: var(--text);
   resize: none;
@@ -2370,6 +2379,7 @@ body.resizing-y .notes-split::after {
 
 .md-editor-area {
   position: relative;
+  isolation: isolate;
   display: flex;
   flex: 1 1 0;
   min-width: 0;
@@ -2426,6 +2436,35 @@ body.resizing-y .notes-split::after {
   display: none;
 }
 
+/* macOS / Linux（WebKit）自绘选区高亮：位于文本之上、镜像层之下，按主题保留文字颜色 */
+.md-selection {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.md-selection[hidden] {
+  display: none;
+}
+
+.md-selection-box {
+  position: absolute;
+  border-radius: 2px;
+  background: var(--accent-soft, #dbeafe);
+  mix-blend-mode: darken;
+  pointer-events: none;
+}
+
+html[data-theme="eye"] .md-selection-box {
+  background: #ffc0cb;
+}
+
+html[data-theme="dark"] .md-selection-box {
+  mix-blend-mode: lighten;
+}
+
 @keyframes md-caret-blink {
   0%,
   48% {
@@ -2462,6 +2501,9 @@ body.resizing-y .notes-split::after {
 .md-editor-mirror-content {
   font-family: var(--note-editor-font);
   font-size: var(--note-font-size);
+  font-weight: 400;
+  font-synthesis-weight: none;
+  -webkit-font-smoothing: antialiased;
   line-height: var(--note-line-height);
   word-spacing: var(--md-editor-word-spacing, 0px);
   color: var(--text);
@@ -3519,4 +3561,15 @@ html[data-theme="eye"] .note-tab-editor:focus {
 
 html[data-theme="eye"] .ann-text {
   background: #e6f4e5;
+}
+
+/* macOS / Linux（WebKit）改用 .md-selection 绘制选区，隐藏原生 textarea 选区背景 */
+html.platform-mac .md-editor-area > textarea::selection,
+html.platform-linux .md-editor-area > textarea::selection,
+html.platform-mac[data-theme] .md-editor-area > textarea::selection,
+html.platform-linux[data-theme] .md-editor-area > textarea::selection,
+html.platform-mac[data-theme="eye"] .md-editor-area > textarea::selection,
+html.platform-linux[data-theme="eye"] .md-editor-area > textarea::selection {
+  background: transparent;
+  color: inherit;
 }
