@@ -2373,6 +2373,7 @@ async function showPdfTab(tab: PdfTab): Promise<void> {
   currentPath = tab.path;
   annDirty = false;
   notesDirty = false;
+  const wasWorkspaceHidden = workspace.hidden;
   workspace.hidden = false;
   noteWorkspace.hidden = true;
   epubWorkspace.hidden = true;
@@ -2385,8 +2386,9 @@ async function showPdfTab(tab: PdfTab): Promise<void> {
   setTool("select");
   setInteractionMode("text");
   pdfProgressRestoring = true;
+  const reuseViewer = viewerLoadedPath === tab.path;
   try {
-    if (viewerLoadedPath !== tab.path) {
+    if (!reuseViewer) {
       textSelector.resetDocument();
       await viewer.load(tab.path);
       viewerLoadedPath = tab.path;
@@ -2394,6 +2396,8 @@ async function showPdfTab(tab: PdfTab): Promise<void> {
       annotator.refreshAll();
     }
     viewer.restoreReadingProgress(tab.progress);
+    // WebKitGTK 在工作区隐藏后可能丢失 canvas 内容，从 Markdown/EPUB 切回 PDF 时重绘页面
+    if (wasWorkspaceHidden && reuseViewer) viewer.refreshRenderedPages();
   } finally {
     pdfProgressRestoring = false;
   }
@@ -5151,6 +5155,7 @@ function getTheme(): ThemeName {
 }
 
 function applyTheme(theme: ThemeName = getTheme()): void {
+  const prev = (document.documentElement.dataset.theme as ThemeName | undefined) ?? "light";
   if (theme === "light") delete document.documentElement.dataset.theme;
   else document.documentElement.dataset.theme = theme;
   for (const btn of document.querySelectorAll<HTMLButtonElement>("[data-theme-option]")) {
@@ -5158,6 +5163,8 @@ function applyTheme(theme: ThemeName = getTheme()): void {
     btn.classList.toggle("active", active);
     btn.setAttribute("aria-pressed", active ? "true" : "false");
   }
+  // 绿豆沙色调直接写入 PDF canvas，主题切换时重绘已渲染页面
+  if (prev !== theme && (prev === "eye" || theme === "eye")) viewer.refreshRenderedPages();
 }
 
 function setTheme(theme: ThemeName): void {

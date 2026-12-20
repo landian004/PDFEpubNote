@@ -3484,17 +3484,7 @@ html[data-theme] .epub-highlight.selected {
   outline-color: var(--accent);
 }
 
-/* 绿豆沙护眼：PDF 页面叠一层绿豆沙色（正片叠底），批注层保持原色 */
-html[data-theme="eye"] .page-crop::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-  background: #c7edcc;
-  mix-blend-mode: multiply;
-}
-
+/* 绿豆沙护眼：PDF 页面色调在渲染 canvas 时直接正片叠底写入，避免 WebKitGTK 下 mix-blend-mode 失效导致整页被遮盖 */
 html[data-theme="eye"] .page-crop {
   box-shadow: 0 2px 12px rgba(34, 66, 40, 0.16);
 }

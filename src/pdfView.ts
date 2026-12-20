@@ -478,6 +478,31 @@ export class PdfViewer {
     this.rebuild(true);
   }
 
+  /**
+   * 重新渲染已渲染的页面：
+   * - WebKitGTK 在切换到其他标签（工作区 display:none）后可能丢失 canvas 内容，回到 PDF 时需要重绘；
+   * - 绿豆沙主题切换后需要重新渲染以更新写入 canvas 的色调。
+   */
+  refreshRenderedPages(): void {
+    if (!this.engine || this.pages.length === 0) return;
+    const scrollRect = this.opts.scrollEl.getBoundingClientRect();
+    const hasLayout = scrollRect.width > 0 && scrollRect.height > 0;
+    const margin = 600;
+    for (const p of this.pages) {
+      if (p.rendering) continue;
+      if (hasLayout) {
+        const r = p.cropEl.getBoundingClientRect();
+        p.visible = r.bottom > scrollRect.top - margin && r.top < scrollRect.bottom + margin;
+      }
+      if (p.rendered) {
+        p.rendered = false;
+        if (p.visible || p.num === this.currentPage) this.enqueueRender(p);
+      } else if (p.visible || p.num === this.currentPage) {
+        this.enqueueRender(p);
+      }
+    }
+  }
+
   scrollToPage(page: number): void {
     const shell = this.pages.find((p) => p.num === page);
     if (!shell) return;
@@ -732,6 +757,7 @@ export class PdfViewer {
       const zoom = p.zoom;
       await engine.render(p.num, zoom * dpr, canvas);
       if (gen !== this.generation || this.engine !== engine) return;
+      this.applyThemeTint(canvas);
 
       canvas.style.width = `${p.fullW * zoom}px`;
       canvas.style.height = `${p.fullH * zoom}px`;
@@ -767,6 +793,19 @@ export class PdfViewer {
       if (this.activeRender === p) this.activeRender = null;
       this.pumpRenderQueue();
     }
+  }
+
+  /** 绿豆沙主题：用正片叠底把 #c7edcc 直接写入页面画布，不依赖 CSS mix-blend-mode */
+  private applyThemeTint(canvas: HTMLCanvasElement): void {
+    if (document.documentElement.dataset.theme !== "eye") return;
+    const ctx = canvas.getContext("2d", { alpha: false });
+    if (!ctx) return;
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalCompositeOperation = "multiply";
+    ctx.fillStyle = "#c7edcc";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.restore();
   }
 
   private queueTextExtraction(p: PageShell): void {
