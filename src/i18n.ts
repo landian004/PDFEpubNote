@@ -211,7 +211,7 @@ const zh: Dict = {
   "confirm.deleteAnnotation": "确定要删除这条批注吗？此操作不可撤销。",
   "confirm.delete": "删除",
   "about.aria": "关于 PDFEpubNote",
-  "about.version": "版本 1.1.11",
+  "about.version": "版本 1.1.12",
   "about.desc1":
     "PDF 阅读与笔记软件：支持文字选择高亮与批注、区域批注、边距裁切与按文字自动裁切、左右/上下分屏批注与笔记、Markdown 实时预览与多文档标签。",
   "about.desc2":
@@ -540,7 +540,7 @@ const en: Dict = {
   "confirm.deleteAnnotation": "Are you sure you want to delete this annotation? This cannot be undone.",
   "confirm.delete": "Delete",
   "about.aria": "About PDFEpubNote",
-  "about.version": "Version 1.1.11",
+  "about.version": "Version 1.1.12",
   "about.desc1":
     "PDF reading and note-taking app: text selection highlighting and annotation, region annotation, margin cropping and text-based auto crop, left/right and top/bottom split views for annotations and notes, live Markdown preview and multi-document tabs.",
   "about.desc2":
