@@ -2452,17 +2452,17 @@ body.resizing-y .notes-split::after {
 .md-selection-box {
   position: absolute;
   border-radius: 2px;
-  background: var(--accent-soft, #dbeafe);
-  mix-blend-mode: darken;
+  /* 使用半透明高亮，不依赖 mix-blend-mode（WebKitGTK 下混合模式失效会盖住文字） */
+  background: rgba(37, 99, 235, 0.24);
   pointer-events: none;
 }
 
 html[data-theme="eye"] .md-selection-box {
-  background: #ffc0cb;
+  background: rgba(255, 130, 160, 0.38);
 }
 
 html[data-theme="dark"] .md-selection-box {
-  mix-blend-mode: lighten;
+  background: rgba(106, 169, 255, 0.3);
 }
 
 @keyframes md-caret-blink {
