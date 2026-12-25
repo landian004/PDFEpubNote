@@ -2522,10 +2522,10 @@ html[data-theme="dark"] .md-selection-box {
   tab-size: 4;
 }
 
+/* 空白标记保持普通内联文本流，宽度与换行机会和 textarea 完全一致 */
 .ed-ws-space,
 .ed-ws-tab {
   position: relative;
-  word-spacing: 0;
 }
 
 .ed-ws-space::after {
@@ -2539,13 +2539,6 @@ html[data-theme="dark"] .md-selection-box {
   pointer-events: none;
 }
 
-/* 中文界面下，空格渲染占一个宽字符宽度，居中点号 */
-html.lang-zh .md-editor-mirror-content .ed-ws-space {
-  display: inline-block;
-  width: 1em;
-  text-align: center;
-}
-
 .ed-ws-tab::after {
   content: "→";
   position: absolute;
@@ -2555,15 +2548,13 @@ html.lang-zh .md-editor-mirror-content .ed-ws-space {
   pointer-events: none;
 }
 
+/* 换行符标记为空内联元素 + 绝对定位箭头，不产生宽度也不增加换行机会 */
 .ed-ws-newline {
   position: relative;
-  display: inline-block;
-  width: 0;
-  color: transparent;
+  display: inline;
   pointer-events: none;
 }
 
-/* 换行符标记采用零宽定位，避免额外宽度影响镜像换行与光标坐标 */
 .ed-ws-newline::after {
   content: "↵";
   position: absolute;

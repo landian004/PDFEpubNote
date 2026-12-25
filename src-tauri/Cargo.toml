@@ -21,3 +21,6 @@ tauri-plugin-dialog = "2"
 serde = { version = "1", features = ["derive"] }
 dirs = "7"
 pdfium-render = { version = "0.9.7", features = ["thread_safe"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+webkit2gtk = { version = "3", features = ["v2_38"] }

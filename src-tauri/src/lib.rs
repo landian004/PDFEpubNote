@@ -614,6 +614,24 @@ fn list_app_notes() -> Result<Vec<AppNote>, String> {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            // wry 在 Linux 上默认调用 set_enable_preedit(false)，fcitx5 等输入法的预编辑文本
+            // 只能显示在输入法自己的候选窗口中，无法嵌入到输入框内；此处重新启用预编辑。
+            #[cfg(target_os = "linux")]
+            {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.with_webview(|webview| {
+                        use webkit2gtk::{InputMethodContextExt, WebViewExt};
+                        if let Some(context) = webview.inner().input_method_context() {
+                            context.set_enable_preedit(true);
+                        }
+                    });
+                }
+            }
+            #[cfg(not(target_os = "linux"))]
+            let _ = app;
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             read_pdf,
             startup_pdf,

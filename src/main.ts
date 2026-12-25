@@ -4496,7 +4496,6 @@ function renderEditorMirror(
       if (i < lines.length - 1) {
         const nl = document.createElement("span");
         nl.className = "ed-ws-newline";
-        nl.textContent = "↵";
         nl.setAttribute("aria-hidden", "true");
         lineEl.appendChild(nl);
       }
@@ -4554,17 +4553,23 @@ function layoutMarkdownEditorOverlay(ta: HTMLTextAreaElement, rebuild = false): 
   const borderTop = parseFloat(cs.borderTopWidth) || 0;
   const borderBottom = parseFloat(cs.borderBottomWidth) || 0;
   const borderLeft = parseFloat(cs.borderLeftWidth) || 0;
-  const contentWidth = Math.max(0, ta.clientWidth - padLeft - padRight);
-  const contentHeight = Math.max(0, ta.clientHeight - padTop - padBottom);
+  const borderRight = parseFloat(cs.borderRightWidth) || 0;
+  // clientWidth 会取整，分数宽度（如分屏 711.5px）下会与 textarea 实际换行宽度不一致，导致镜像换行偏移
+  const taRect = ta.getBoundingClientRect();
+  const areaRect = parts.area.getBoundingClientRect();
+  const offsetLeft = taRect.left - areaRect.left;
+  const offsetTop = taRect.top - areaRect.top;
+  const contentWidth = Math.max(0, taRect.width - borderLeft - borderRight - padLeft - padRight);
+  const contentHeight = Math.max(0, taRect.height - borderTop - borderBottom - padTop - padBottom);
 
-  mirror.style.left = `${ta.offsetLeft + borderLeft + padLeft}px`;
-  mirror.style.top = `${ta.offsetTop + borderTop + padTop}px`;
+  mirror.style.left = `${offsetLeft + borderLeft + padLeft}px`;
+  mirror.style.top = `${offsetTop + borderTop + padTop}px`;
   mirror.style.width = `${contentWidth}px`;
   mirror.style.height = `${contentHeight}px`;
 
-  gutter.style.left = `${ta.offsetLeft + borderLeft}px`;
-  gutter.style.top = `${ta.offsetTop + borderTop}px`;
-  gutter.style.height = `${Math.max(0, ta.clientHeight - borderTop - borderBottom)}px`;
+  gutter.style.left = `${offsetLeft + borderLeft}px`;
+  gutter.style.top = `${offsetTop + borderTop}px`;
+  gutter.style.height = `${Math.max(0, taRect.height - borderTop - borderBottom)}px`;
   gutterContent.style.paddingTop = `${padTop}px`;
   gutterContent.style.paddingBottom = `${padBottom}px`;
 
@@ -6156,3 +6161,4 @@ void (async () => {
     console.error("读取启动参数失败", err);
   }
 })();
+
