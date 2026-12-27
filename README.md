@@ -1,6 +1,6 @@
 # PDFEpubNote
 
-PDFEpubNote 是一款本地 PDF / EPUB 阅读与笔记软件，支持 **Windows / Linux / macOS**，版本 **1.1.12**。
+PDFEpubNote 是一款本地 PDF / EPUB 阅读与笔记软件，支持 **Windows / Linux / macOS**，版本 **1.1.13**。
 
 它将“阅读、批注、记笔记”放在同一个窗口里：左侧阅读文档，右侧分屏显示批注与 Markdown 笔记；批注和笔记以侧车文件保存在原文档旁，**绝不修改原始 PDF / EPUB 文件**。界面支持中文 / English 随时切换。
 
@@ -13,7 +13,8 @@ PDFEpubNote 是一款本地 PDF / EPUB 阅读与笔记软件，支持 **Windows 
 - 高亮与下划线各有 3 个候选颜色，均可自定义并持久化保存。
 - 支持矩形、画笔（自由绘制）等区域批注，可调整批注颜色；点击页面空白处可取消选中批注；鼠标悬停在有批注文字的批注上时，会在鼠标首次指向的位置显示白底黑字的批注文字弹窗，弹窗固定不随鼠标移动，离开批注后隐藏。
 - 浏览模式下可手型拖拽页面，不触发文字选择。
-- 批注列表可编辑说明文字，批注工具栏可调整批注字号与批注字体（默认 / 默认等宽 monospace / 微软雅黑 / 宋体 / 黑体 / 楷体 / 仿宋 / 等线）；标题栏右键可复制 / 删除批注，支持全部展开 / 折叠与删除确认开关；页面上的批注也可右键复制 / 删除。
+- 批注列表可编辑说明文字（编辑框始终完整展开），批注工具栏可调整批注字号与批注字体（默认 / 默认等宽 monospace / 微软雅黑 / 宋体 / 黑体 / 楷体 / 仿宋 / 等线）；标题栏右键可复制 / 删除批注，支持删除确认开关；页面上的批注也可右键复制 / 删除。
+- 支持书签：在 PDF 页面右键“添加书签”，侧栏“书签”选项卡列出所有书签，点击可跳转到对应页，右键可删除书签。
 
 ### 页面裁切（不改原文件）
 
@@ -37,14 +38,14 @@ PDFEpubNote 是一款本地 PDF / EPUB 阅读与笔记软件，支持 **Windows 
 - 支持字体选择（默认衬线 / 宋体 / 黑体 / 微软雅黑 / 楷体 / 仿宋 / 等线）、字号（14–32）、1–2 倍行间距、页边距（24 / 48 / 72 / 96px）。
 - EPUB 阅读区占满窗格，支持隐藏 / 显示 EPUB 页面工具栏。
 - 支持“文本选择 / 浏览”模式切换：文本选择模式可拖选文字并使用“选择”工具复制或右键批注；浏览模式下手型拖拽滚动阅读区，不触发文字选择。
-- 提供与 PDF 相同的批注和笔记面板：可高亮 / 下划线 / 批注 EPUB 文字，批注锚点按章节字符偏移保存，调整排版后仍能恢复高亮与下划线位置；悬停批注可显示批注文字。
+- 提供与 PDF 相同的批注、书签和笔记面板：可高亮 / 下划线 / 批注 EPUB 文字，批注锚点按章节字符偏移保存，调整排版后仍能恢复高亮与下划线位置；悬停批注可显示批注文字；在 EPUB 正文右键可“添加书签”，书签选项卡点击可跳转到对应章节位置，右键可删除书签。
 
 ### 分屏与多文档
 
 - 支持左右分屏与上下分屏，可交换文档与批注 / 笔记面板的位置，支持拖拽调整面板宽高。
 - 多文档标签：可同时打开多个 PDF、EPUB 和 Markdown 笔记；右键标签可关闭，选项卡栏空白处右键可“打开起始空白页”或“关闭所有选项卡”，`+` 按钮可打开新文件或新建 Markdown 笔记。
 - 空白页提供最近打开历史记录（最多 20 条），右键可移除条目。
-- 底部状态栏：居中页码导航、目录按钮（PDF 书签 / EPUB 目录）、隐藏 / 显示批注工具栏、隐藏 / 显示顶部工具栏、隐藏 / 显示 EPUB 页面工具栏。
+- 底部状态栏：居中页码导航、目录按钮（PDF 目录 / EPUB 目录）、隐藏 / 显示批注工具栏、隐藏 / 显示顶部工具栏、隐藏 / 显示 EPUB 页面工具栏。
 
 ### 主题与保存路径
 
@@ -78,7 +79,7 @@ PDFEpubNote 是一款本地 PDF / EPUB 阅读与笔记软件，支持 **Windows 
 
 ### Windows（x64）
 
-发行包（`release/PDFEpubNote-v1.1.12-win-x64` 或 `release/PDFEpubNote-v1.1.12-win-x64.zip`）包含：
+发行包（`release/PDFEpubNote-v1.1.13-win-x64` 或 `release/PDFEpubNote-v1.1.13-win-x64.zip`）包含：
 
 | 文件 | 说明 |
 | --- | --- |
@@ -99,11 +100,11 @@ PDFEpubNote 是一款本地 PDF / EPUB 阅读与笔记软件，支持 **Windows 
 
 ### Linux（x64 `.deb`）
 
-安装包路径：`release/linux-x64/PDFEpubNote_1.1.12_amd64.deb`
+安装包路径：`release/linux-x64/PDFEpubNote_1.1.13_amd64.deb`
 
 ```bash
 # Debian / Ubuntu 等使用 apt 的发行版
-sudo apt install ./PDFEpubNote_1.1.12_amd64.deb
+sudo apt install ./PDFEpubNote_1.1.13_amd64.deb
 ```
 
 安装完成后可在应用菜单中找到 **PDFEpubNote**，或直接运行 `PDFEpubNote`。安装包已内置 `libpdfium.so`（位于 `/usr/lib/PDFEpubNote/vendor/linux-x64/`），无需额外安装 PDFium。
@@ -116,7 +117,7 @@ sudo apt install libwebkit2gtk-4.1-0 libgtk-3-0
 
 ### macOS（Apple Silicon `.dmg`）
 
-安装包路径：`release/macos-arm64/PDFEpubNote_1.1.12_aarch64.dmg`
+安装包路径：`release/macos-arm64/PDFEpubNote_1.1.13_aarch64.dmg`
 
 1. 打开 `.dmg`，将 `PDFEpubNote.app` 拖入“应用程序”文件夹。
 2. 首次打开时，由于安装包尚未进行 Apple 开发者签名与公证，系统可能提示“无法验证开发者”或“已损坏”：
@@ -146,7 +147,7 @@ sudo apt install libwebkit2gtk-4.1-0 libgtk-3-0
 ## 数据存储与隐私
 
 - **原 PDF / EPUB 文件不会被修改**。
-- 批注保存在原文件旁的独立 JSON 文件中：`<原文件名>.annotations.json`（PDF 与 EPUB 共用此格式）。
+- 批注与书签保存在原文件旁的独立 JSON 文件中：`<原文件名>.annotations.json`（PDF 与 EPUB 共用此格式）。
 - 侧栏笔记保存在原文件旁：`<原文件名>.notes.md`。
 - 应用内新建的 Markdown 笔记自动保存到用户文档目录下的 `pdf-note/notes/`（Windows 例如 `C:\Users\用户名\Documents\pdf-note\notes`，macOS 为 `~/Documents/pdf-note/notes`，Linux 为 `~/Documents/pdf-note/notes` 或 `~/文档/pdf-note/notes`）。
 - 程序为离线本地工具，不上传文档、批注或笔记。
@@ -246,8 +247,8 @@ npm run tauri build -- --target aarch64-apple-darwin --bundles dmg --config src-
 
 仓库内置工作流 `.github/workflows/build-desktop.yml`，可在 GitHub Actions 页面手动触发（`workflow_dispatch`），推送 `main` 分支相关源码变更时也会自动运行。构建完成后可在该次运行的 Artifacts 中下载：
 
-- `PDFEpubNote-linux-x64-deb`（内含 `PDFEpubNote_1.1.12_amd64.deb`）
-- `PDFEpubNote-macos-apple-silicon-dmg`（内含 `PDFEpubNote_1.1.12_aarch64.dmg`）
+- `PDFEpubNote-linux-x64-deb`（内含 `PDFEpubNote_1.1.13_amd64.deb`）
+- `PDFEpubNote-macos-apple-silicon-dmg`（内含 `PDFEpubNote_1.1.13_aarch64.dmg`）
 
 ## 已知限制与注意事项
 

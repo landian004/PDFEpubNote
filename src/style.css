@@ -2047,6 +2047,45 @@ body.resizing .workspace.panel-bottom .notes-split::after {
   padding-bottom: 55vh;
 }
 
+.bm-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bm-list:not(:empty) {
+  padding-bottom: 55vh;
+}
+
+.bm-item {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: #ffffff;
+  cursor: pointer;
+  transition: border-color 0.12s, background 0.12s;
+  user-select: none;
+}
+
+.bm-item:hover {
+  border-color: #cbd5e1;
+  background: #fafbfc;
+}
+
+.bm-title {
+  font-size: 13px;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bm-meta {
+  margin-top: 4px;
+  font-size: 12px;
+  color: #64748b;
+}
+
 .ann-item {
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -2141,10 +2180,6 @@ body.resizing .workspace.panel-bottom .notes-split::after {
   background: #ffffff;
   border-color: #bfdbfe;
   box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.1);
-}
-
-.ann-text.collapsed {
-  overflow: hidden;
 }
 
 .ann-quote {
@@ -3260,7 +3295,8 @@ html[data-theme] .note-workspace,
 html[data-theme] .epub-reader-pane,
 html[data-theme] .side-panel,
 html[data-theme] .empty-card,
-html[data-theme] .ann-item {
+html[data-theme] .ann-item,
+html[data-theme] .bm-item {
   background: var(--surface);
 }
 
@@ -3272,12 +3308,14 @@ html[data-theme] .empty-state {
 }
 
 html[data-theme] .empty-card,
-html[data-theme] .ann-item {
+html[data-theme] .ann-item,
+html[data-theme] .bm-item {
   border-color: var(--border);
 }
 
 html[data-theme] .empty-card p,
 html[data-theme] .ann-meta,
+html[data-theme] .bm-meta,
 html[data-theme] .epub-control,
 html[data-theme] .confirm-message,
 html[data-theme] .about-body,
@@ -3292,6 +3330,7 @@ html[data-theme] .status-md-encoding {
 
 html[data-theme] .recent-item:hover,
 html[data-theme] .ann-item:hover,
+html[data-theme] .bm-item:hover,
 html[data-theme] .search-result:hover,
 html[data-theme] .search-result:hover {
   background: var(--hover-bg);

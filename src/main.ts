@@ -49,6 +49,7 @@ import {
   type AnnotationDoc,
   type AnnotationRect,
   type AnnotationType,
+  type Bookmark,
   type Margins,
 } from "./types";
 
@@ -409,13 +410,13 @@ document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
     <aside class="side-panel" id="side-panel">
       <div class="panel-tabs">
         <button class="panel-tab active" data-tab="annotations" data-i18n="panel.annotations">批注</button>
+        <button class="panel-tab" data-tab="bookmarks" data-i18n="panel.bookmarks">书签</button>
         <button class="panel-tab" data-tab="notes" data-i18n="panel.notes">笔记</button>
         <button id="btn-toggle-layout" class="panel-layout-btn" title="切换为上下分屏">上下分屏</button>
         <button id="btn-swap-panel" class="panel-layout-btn" title="交换 PDF 与批注/笔记面板的左右位置">左右互换</button>
       </div>
       <div class="panel-body" id="tab-annotations">
         <div class="ann-toolbar">
-          <button class="btn small ann-collapse-btn" id="ann-collapse-toggle" data-i18n="ann.collapseAll" data-i18n-title="ann.collapseAllTitle" title="折叠全部批注文字框">全部折叠</button>
           <label class="font-size-wrap ann-font-size-wrap" data-i18n-title="ann.fontSizeTitle" title="批注文字字号大小"><span data-i18n="ann.fontSize">批注字号</span>
             <select class="ann-font-size-select" id="ann-font-size">${FONT_OPTIONS_HTML}</select>
           </label>
@@ -426,6 +427,12 @@ document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
         <div id="ann-list" class="ann-list"></div>
         <div id="ann-empty" class="ann-empty" data-i18n-html="ann.empty">
           还没有批注。<br/>拖选 PDF 文字后点击工具栏“高亮”或右键可高亮/添加批注，也可在工具栏选择矩形、画笔工具在页面上操作。
+        </div>
+      </div>
+      <div class="panel-body" id="tab-bookmarks" hidden>
+        <div id="bm-list" class="bm-list"></div>
+        <div id="bm-empty" class="ann-empty" data-i18n-html="bookmark.emptyPdf">
+          还没有书签。<br/>在 PDF 页面上右键，选择“添加书签”。
         </div>
       </div>
       <div class="panel-body notes-body" id="tab-notes" hidden>
@@ -533,13 +540,13 @@ document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
       <aside class="side-panel" id="epub-side-panel">
         <div class="panel-tabs">
           <button class="panel-tab active" data-epub-tab="annotations" data-i18n="panel.annotations">批注</button>
+          <button class="panel-tab" data-epub-tab="bookmarks" data-i18n="panel.bookmarks">书签</button>
           <button class="panel-tab" data-epub-tab="notes" data-i18n="panel.notes">笔记</button>
           <button id="epub-btn-toggle-layout" class="panel-layout-btn" title="切换为上下分屏">上下分屏</button>
           <button id="epub-btn-swap-panel" class="panel-layout-btn" title="交换 EPUB 与批注/笔记面板的左右位置">左右互换</button>
         </div>
         <div class="panel-body" id="epub-tab-annotations">
           <div class="ann-toolbar">
-            <button class="btn small ann-collapse-btn" id="epub-ann-collapse-toggle" data-i18n="ann.collapseAll" data-i18n-title="ann.collapseAllTitle" title="折叠全部批注文字框">全部折叠</button>
             <label class="font-size-wrap ann-font-size-wrap" data-i18n-title="ann.fontSizeTitle" title="批注文字字号大小"><span data-i18n="ann.fontSize">批注字号</span>
               <select class="ann-font-size-select" id="epub-ann-font-size">${FONT_OPTIONS_HTML}</select>
             </label>
@@ -550,6 +557,12 @@ document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
           <div id="epub-ann-list" class="ann-list"></div>
           <div id="epub-ann-empty" class="ann-empty" data-i18n-html="epub.annEmpty">
             还没有批注。<br/>在 EPUB 正文中拖选文字后点击工具栏“高亮”或右键，可高亮或添加批注。
+          </div>
+        </div>
+        <div class="panel-body" id="epub-tab-bookmarks" hidden>
+          <div id="epub-bm-list" class="bm-list"></div>
+          <div id="epub-bm-empty" class="ann-empty" data-i18n-html="bookmark.emptyEpub">
+            还没有书签。<br/>在 EPUB 正文上右键，选择“添加书签”。
           </div>
         </div>
         <div class="panel-body notes-body" id="epub-tab-notes" hidden>
@@ -1596,10 +1609,6 @@ function selectAnnotation(id: string | null, revealInPage = false): void {
     textSelector.clear();
     hideContextMenu();
   }
-  if (annotationsCollapsed) {
-    expandedAnnotationId = id;
-    applyAnnotationCollapseState();
-  }
   annotator.refreshSelection();
   highlightSelectedListItem();
   const ann = id ? doc.annotations.find((a) => a.id === id) : undefined;
@@ -1678,44 +1687,36 @@ annotator = new Annotator({
   getScrollContainer: () => pdfScroll,
 });
 
-let annotationsCollapsed = false;
-/** 全部折叠状态下，选中某条批注时临时展开该条文字框 */
-let expandedAnnotationId: string | null = null;
-
-/** 批注文字框自适应：默认完整展开，折叠时仅显示一行 */
+/** 批注文字框自适应：始终完整展开 */
 function autoGrow(textarea: HTMLTextAreaElement): void {
-  const annId = textarea.dataset.annId ?? "";
-  const collapsed = annotationsCollapsed && annId !== expandedAnnotationId;
-  textarea.classList.toggle("collapsed", collapsed);
+  textarea.classList.remove("collapsed");
+  // 隐藏状态下无法测量内容高度，跳过写入；显示后由 ResizeObserver / 刷新逻辑重新展开
+  if (textarea.getClientRects().length === 0) return;
   textarea.style.height = "auto";
-  if (collapsed) {
-    const cs = getComputedStyle(textarea);
-    const lineHeight = parseFloat(cs.lineHeight) || 20;
-    const padTop = parseFloat(cs.paddingTop) || 0;
-    const padBottom = parseFloat(cs.paddingBottom) || 0;
-    const borderTop = parseFloat(cs.borderTopWidth) || 0;
-    const borderBottom = parseFloat(cs.borderBottomWidth) || 0;
-    textarea.style.height = `${Math.ceil(lineHeight + padTop + padBottom + borderTop + borderBottom)}px`;
-    return;
-  }
   textarea.style.height = `${Math.max(textarea.scrollHeight, 30)}px`;
 }
 
-function applyAnnotationCollapseState(): void {
-  for (const btn of document.querySelectorAll<HTMLButtonElement>(".ann-collapse-btn")) {
-    btn.textContent = annotationsCollapsed ? t("ann.expandAll") : t("ann.collapseAll");
-    btn.title = annotationsCollapsed ? t("ann.expandAllTitle") : t("ann.collapseAllTitle");
+const annTextResizeObserver = new ResizeObserver((entries) => {
+  for (const entry of entries) {
+    const ta = entry.target as HTMLTextAreaElement;
+    if (entry.contentRect.width <= 0) continue;
+    autoGrow(ta);
   }
+});
+
+function refreshAnnotationTextareas(): void {
   for (const ta of document.querySelectorAll<HTMLTextAreaElement>(".ann-text")) autoGrow(ta);
 }
-for (const btn of document.querySelectorAll<HTMLButtonElement>(".ann-collapse-btn")) {
-  btn.addEventListener("click", () => {
-    annotationsCollapsed = !annotationsCollapsed;
-    expandedAnnotationId = null;
-    applyAnnotationCollapseState();
-  });
+
+function observeAnnotationTextarea(ta: HTMLTextAreaElement): void {
+  annTextResizeObserver.observe(ta);
 }
-applyAnnotationCollapseState();
+
+function unobserveAnnotationTextareas(list: HTMLElement): void {
+  for (const ta of list.querySelectorAll<HTMLTextAreaElement>(".ann-text")) {
+    annTextResizeObserver.unobserve(ta);
+  }
+}
 
 async function copyTextToClipboard(text: string): Promise<boolean> {
   try {
@@ -1756,6 +1757,7 @@ function renderAnnotationList(): void {
   const list = $("ann-list");
   const anns = [...doc.annotations].sort((a, b) => a.page - b.page || a.createdAt - b.createdAt);
   $("ann-empty").hidden = anns.length > 0;
+  unobserveAnnotationTextareas(list);
   list.innerHTML = "";
   for (const ann of anns) {
     const item = document.createElement("div");
@@ -1796,6 +1798,7 @@ function renderAnnotationList(): void {
     textarea.addEventListener("focus", () => {
       if (selectedId !== ann.id) selectAnnotation(ann.id);
     });
+    observeAnnotationTextarea(textarea);
 
     item.addEventListener("click", () => selectAnnotation(ann.id, true));
     item.append(head);
@@ -2361,6 +2364,8 @@ function showEmptyWorkspace(): void {
   annEditor.value = "";
   renderNotesPreview();
   renderAnnotationList();
+  renderPdfBookmarks();
+  renderEpubBookmarks();
   refreshToolbarDisabled();
   renderTabs();
   renderRecentFiles();
@@ -2404,6 +2409,7 @@ async function showPdfTab(tab: PdfTab): Promise<void> {
   $("crop-page-num").textContent = String(viewer.getCurrentPage() || 1);
   loadNotesIntoUI();
   renderAnnotationList();
+  renderPdfBookmarks();
   updateStatusBar();
 }
 
@@ -2628,12 +2634,15 @@ function renderEpubContent(tab: EpubTab, preserveScroll: boolean): void {
   beginEpubScrollRestore(tab);
 }
 
-function setEpubPanelTab(tab: "annotations" | "notes"): void {
+function setEpubPanelTab(tab: "annotations" | "bookmarks" | "notes"): void {
   for (const btn of document.querySelectorAll<HTMLButtonElement>(".panel-tab[data-epub-tab]")) {
     btn.classList.toggle("active", btn.dataset.epubTab === tab);
   }
   $("epub-tab-annotations").hidden = tab !== "annotations";
+  $("epub-tab-bookmarks").hidden = tab !== "bookmarks";
   $("epub-tab-notes").hidden = tab !== "notes";
+  if (tab === "bookmarks") renderEpubBookmarks();
+  if (tab === "annotations") window.requestAnimationFrame(refreshAnnotationTextareas);
   refreshAllMarkdownEditorOverlays(true);
   updateMarkdownToolbarToggleVisibility();
   updateStatusBar();
@@ -2647,10 +2656,6 @@ function highlightEpubSelectedListItem(): void {
 
 function selectEpubAnnotation(id: string | null): void {
   selectedId = id;
-  if (annotationsCollapsed) {
-    expandedAnnotationId = id;
-    applyAnnotationCollapseState();
-  }
   highlightEpubSelectedListItem();
   for (const mark of $("epub-content").querySelectorAll<HTMLElement>(".epub-highlight.selected")) {
     mark.classList.remove("selected");
@@ -2672,6 +2677,7 @@ function renderEpubAnnotationList(): void {
     .filter((a) => a.epub)
     .sort((a, b) => a.page - b.page || a.createdAt - b.createdAt);
   $("epub-ann-empty").hidden = anns.length > 0;
+  unobserveAnnotationTextareas(list);
   list.innerHTML = "";
   for (const ann of anns) {
     const item = document.createElement("div");
@@ -2711,6 +2717,7 @@ function renderEpubAnnotationList(): void {
     textarea.addEventListener("focus", () => {
       if (selectedId !== ann.id) selectEpubAnnotation(ann.id);
     });
+    observeAnnotationTextarea(textarea);
 
     item.addEventListener("click", () => selectEpubAnnotation(ann.id));
     item.append(head);
@@ -2737,6 +2744,191 @@ function focusEpubAnnotationText(id: string): void {
   item.scrollIntoView({ block: "nearest" });
   textarea.focus();
   autoGrow(textarea);
+}
+
+/* ---------------- 书签 ---------------- */
+
+function pdfBookmarkLabel(bm: Bookmark): string {
+  return t("bookmark.page", { page: bm.page });
+}
+
+function epubBookmarkLabel(tab: EpubTab | undefined, chapter: number): string {
+  const tocItem = tab?.toc.find((item) => item.chapter === chapter && item.label.trim());
+  if (tocItem) return tocItem.label.trim();
+  const section = $("epub-content").querySelector<HTMLElement>(
+    `.epub-chapter[data-index="${chapter}"]`,
+  );
+  const text = (section?.textContent ?? "").replace(/\s+/g, " ").trim();
+  if (text) return text.length > 28 ? `${text.slice(0, 28)}…` : text;
+  return t("bookmark.chapter", { chapter: chapter + 1 });
+}
+
+function renderPdfBookmarks(): void {
+  const list = $("bm-list");
+  const items = doc.bookmarks
+    .filter((b) => !b.epub)
+    .sort((a, b) => a.page - b.page || a.createdAt - b.createdAt);
+  $("bm-empty").hidden = items.length > 0;
+  list.innerHTML = "";
+  for (const bm of items) {
+    const item = document.createElement("div");
+    item.className = "bm-item";
+    item.dataset.id = bm.id;
+    const title = document.createElement("div");
+    title.className = "bm-title";
+    title.textContent = pdfBookmarkLabel(bm);
+    item.append(title);
+    item.addEventListener("click", () => {
+      hideContextMenu();
+      jumpToPdfBookmark(bm);
+    });
+    item.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      showContextMenu(e.clientX, e.clientY, [
+        { label: t("menu.deleteBookmark"), action: () => deleteBookmark(bm.id, "pdf") },
+      ]);
+    });
+    list.append(item);
+  }
+}
+
+function renderEpubBookmarks(): void {
+  const list = $("epub-bm-list");
+  const tab = activeEpubTab();
+  const items = doc.bookmarks
+    .filter((b) => b.epub)
+    .sort(
+      (a, b) =>
+        a.epub!.chapter - b.epub!.chapter ||
+        a.epub!.offset - b.epub!.offset ||
+        a.createdAt - b.createdAt,
+    );
+  $("epub-bm-empty").hidden = items.length > 0;
+  list.innerHTML = "";
+  for (const bm of items) {
+    const chapter = bm.epub!.chapter;
+    const item = document.createElement("div");
+    item.className = "bm-item";
+    item.dataset.id = bm.id;
+    const title = document.createElement("div");
+    title.className = "bm-title";
+    title.textContent = epubBookmarkLabel(tab, chapter);
+    title.title = title.textContent;
+    const meta = document.createElement("div");
+    meta.className = "bm-meta";
+    meta.textContent = t("bookmark.metaChapter", { chapter: chapter + 1 });
+    item.append(title, meta);
+    item.addEventListener("click", () => {
+      hideContextMenu();
+      jumpToEpubBookmark(bm);
+    });
+    item.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      showContextMenu(e.clientX, e.clientY, [
+        { label: t("menu.deleteBookmark"), action: () => deleteBookmark(bm.id, "epub") },
+      ]);
+    });
+    list.append(item);
+  }
+}
+
+function addPdfBookmark(page: number): void {
+  if (!activePdfTab() || !viewer.hasDocument) return;
+  const target = Math.min(viewer.pageCount, Math.max(1, Math.floor(page) || 1));
+  if (doc.bookmarks.some((b) => !b.epub && b.page === target)) {
+    toast(t("bookmark.exists"));
+    return;
+  }
+  doc.bookmarks.push({ id: newAnnotationId(), page: target, createdAt: Date.now() });
+  scheduleAnnotationsSave();
+  renderPdfBookmarks();
+  toast(t("bookmark.added"));
+}
+
+function epubChapterAtPoint(target: EventTarget | null, clientY: number): HTMLElement | null {
+  const content = $("epub-content");
+  const direct = chapterElementOf(target instanceof Node ? target : null);
+  if (direct && content.contains(direct)) return direct;
+  const reader = $("epub-reader");
+  const rect = reader.getBoundingClientRect();
+  const y = Math.min(Math.max(clientY, rect.top), Math.max(rect.top, rect.bottom - 1));
+  let best: HTMLElement | null = null;
+  let bestDist = Infinity;
+  for (const el of Array.from(content.querySelectorAll<HTMLElement>(".epub-chapter"))) {
+    if (el.hidden) continue;
+    const r = el.getBoundingClientRect();
+    if (r.height <= 0) continue;
+    const dist = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
+    if (dist < bestDist) {
+      bestDist = dist;
+      best = el;
+    }
+  }
+  return best;
+}
+
+function addEpubBookmark(target: EventTarget | null, clientY: number): void {
+  if (!activeEpubTab()) return;
+  const chapterEl = epubChapterAtPoint(target, clientY);
+  if (!chapterEl) return;
+  const chapter = Number(chapterEl.dataset.index);
+  if (!Number.isFinite(chapter)) return;
+  const chRect = chapterEl.getBoundingClientRect();
+  const offset =
+    chRect.height > 0 ? Math.min(1, Math.max(0, (clientY - chRect.top) / chRect.height)) : 0;
+  if (
+    doc.bookmarks.some(
+      (b) => b.epub && b.epub.chapter === chapter && Math.abs(b.epub.offset - offset) < 0.01,
+    )
+  ) {
+    toast(t("bookmark.exists"));
+    return;
+  }
+  doc.bookmarks.push({
+    id: newAnnotationId(),
+    page: chapter + 1,
+    epub: { chapter, offset },
+    createdAt: Date.now(),
+  });
+  scheduleAnnotationsSave();
+  renderEpubBookmarks();
+  toast(t("bookmark.added"));
+}
+
+function jumpToPdfBookmark(bm: Bookmark): void {
+  if (!activePdfTab() || !viewer.hasDocument) return;
+  jumpToPage(bm.page);
+}
+
+function jumpToEpubBookmark(bm: Bookmark): void {
+  const tab = activeEpubTab();
+  if (!tab || !bm.epub) return;
+  const section = $("epub-content").querySelector<HTMLElement>(
+    `.epub-chapter[data-index="${bm.epub.chapter}"]`,
+  );
+  if (!section) return;
+  epubRestoreTabId = null;
+  const reader = $("epub-reader");
+  const readerRect = reader.getBoundingClientRect();
+  const chRect = section.getBoundingClientRect();
+  const chapterTop = reader.scrollTop + (chRect.top - readerRect.top);
+  const target =
+    chapterTop +
+    Math.min(1, Math.max(0, bm.epub.offset)) * chRect.height -
+    readerRect.height * 0.2;
+  reader.scrollTo({ top: Math.max(0, target), behavior: "smooth" });
+}
+
+function deleteBookmark(id: string, kind: "pdf" | "epub"): void {
+  const idx = doc.bookmarks.findIndex((b) => b.id === id);
+  if (idx < 0) return;
+  doc.bookmarks.splice(idx, 1);
+  scheduleAnnotationsSave();
+  if (kind === "pdf") renderPdfBookmarks();
+  else renderEpubBookmarks();
+  toast(t("bookmark.deleted"));
 }
 
 function deleteEpubAnnotation(id: string): void {
@@ -2781,7 +2973,6 @@ function createEpubAnnotation(
   };
   doc.annotations.push(ann);
   selectedId = ann.id;
-  if (annotationsCollapsed) expandedAnnotationId = ann.id;
   epubSelection = null;
   window.getSelection()?.removeAllRanges();
   scheduleAnnotationsSave();
@@ -2862,6 +3053,7 @@ function showEpubTab(tab: EpubTab): void {
   }
   loadEpubNotesIntoUI();
   renderEpubAnnotationList();
+  renderEpubBookmarks();
   setEpubPanelTab("annotations");
   refreshToolbarDisabled();
   hideContextMenu();
@@ -3455,12 +3647,19 @@ $("epub-content").addEventListener("contextmenu", (e) => {
       label: t("menu.deleteAnnotation"),
       action: () => void confirmAndDeleteAnnotation(annId, "epub"),
     });
+    items.push({ separator: true });
+    items.push({
+      label: t("menu.addBookmark"),
+      action: () => addEpubBookmark(e.target, e.clientY),
+    });
     showContextMenu(e.clientX, e.clientY, items);
     return;
   }
   const sel = getEpubSelection();
   if (!sel) {
-    hideContextMenu();
+    showContextMenu(e.clientX, e.clientY, [
+      { label: t("menu.addBookmark"), action: () => addEpubBookmark(e.target, e.clientY) },
+    ]);
     return;
   }
   showContextMenu(e.clientX, e.clientY, [
@@ -3468,11 +3667,13 @@ $("epub-content").addEventListener("contextmenu", (e) => {
     { label: t("menu.underlineSelection"), action: () => createEpubAnnotation(false, "underline") },
     { label: t("menu.annotateSelection"), action: () => createEpubAnnotation(true) },
     { label: t("menu.copySelection"), action: () => void copyEpubSelection() },
+    { separator: true },
+    { label: t("menu.addBookmark"), action: () => addEpubBookmark(e.target, e.clientY) },
   ]);
 });
 for (const btn of document.querySelectorAll<HTMLButtonElement>(".panel-tab[data-epub-tab]")) {
   btn.addEventListener("click", () =>
-    setEpubPanelTab(btn.dataset.epubTab as "annotations" | "notes"),
+    setEpubPanelTab(btn.dataset.epubTab as "annotations" | "bookmarks" | "notes"),
   );
 }
 epubNotesEditor.addEventListener("input", () => {
@@ -3518,6 +3719,7 @@ $("btn-toggle-toolbar").addEventListener("click", () => {
 $("btn-toggle-panel").addEventListener("click", () => {
   if (activeEpubTab()) epubMain.classList.toggle("panel-hidden");
   else workspace.classList.toggle("panel-hidden");
+  window.requestAnimationFrame(refreshAnnotationTextareas);
 });
 
 /* ---------------- 文本选择、右键菜单、浏览拖拽 ---------------- */
@@ -3588,7 +3790,6 @@ function createTextAnnotation(
   };
   doc.annotations.push(ann);
   selectedId = ann.id;
-  if (annotationsCollapsed) expandedAnnotationId = ann.id;
   textSelector.clear();
   scheduleAnnotationsSave();
   annotator.refreshAll();
@@ -3641,6 +3842,8 @@ pdfScroll.addEventListener("contextmenu", (e) => {
   const pageEl = target.closest<HTMLElement>(".page-shell");
   const page = pageEl ? Number(pageEl.dataset.page) : 0;
 
+  const bookmarkPage = page || viewer.getCurrentPage();
+
   // 批注上右键：显示批注操作命令
   const hitAnn = findAnnotationAt(e.clientX, e.clientY, pageEl);
   if (hitAnn) {
@@ -3648,6 +3851,8 @@ pdfScroll.addEventListener("contextmenu", (e) => {
       { label: t("menu.jumpToAnnotation"), action: () => revealPdfAnnotation(hitAnn.id) },
       { label: t("menu.copyAnnotation"), action: () => void copyAnnotationText(hitAnn) },
       { label: t("menu.deleteAnnotation"), action: () => void confirmAndDeleteAnnotation(hitAnn.id, "pdf") },
+      { separator: true },
+      { label: t("menu.addBookmark"), action: () => addPdfBookmark(bookmarkPage) },
     ]);
     return;
   }
@@ -3677,6 +3882,8 @@ pdfScroll.addEventListener("contextmenu", (e) => {
       },
     });
   }
+  items.push({ separator: true });
+  items.push({ label: t("menu.addBookmark"), action: () => addPdfBookmark(bookmarkPage) });
   showContextMenu(e.clientX, e.clientY, items);
 });
 
@@ -3851,19 +4058,24 @@ pdfScroll.addEventListener("mousedown", (e) => {
 
 /* ---------------- 右侧面板 ---------------- */
 
-function setActiveTab(tab: "annotations" | "notes"): void {
-  for (const btn of document.querySelectorAll<HTMLButtonElement>(".panel-tab")) {
+function setActiveTab(tab: "annotations" | "bookmarks" | "notes"): void {
+  for (const btn of document.querySelectorAll<HTMLButtonElement>(".panel-tab[data-tab]")) {
     btn.classList.toggle("active", btn.dataset.tab === tab);
   }
   $("tab-annotations").hidden = tab !== "annotations";
+  $("tab-bookmarks").hidden = tab !== "bookmarks";
   $("tab-notes").hidden = tab !== "notes";
+  if (tab === "bookmarks") renderPdfBookmarks();
+  if (tab === "annotations") window.requestAnimationFrame(refreshAnnotationTextareas);
   refreshAllMarkdownEditorOverlays(true);
   updateMarkdownToolbarToggleVisibility();
   updateStatusBar();
 }
 
-for (const btn of document.querySelectorAll<HTMLButtonElement>(".panel-tab")) {
-  btn.addEventListener("click", () => setActiveTab(btn.dataset.tab as "annotations" | "notes"));
+for (const btn of document.querySelectorAll<HTMLButtonElement>(".panel-tab[data-tab]")) {
+  btn.addEventListener("click", () =>
+    setActiveTab(btn.dataset.tab as "annotations" | "bookmarks" | "notes"),
+  );
 }
 
 function renderNotesPreview(): void {
@@ -5968,7 +6180,6 @@ function applyLanguage(): void {
   applyMarkdownWhitespace();
   applyMarkdownLineNumbers();
   applyMarkdownCursorLine();
-  applyAnnotationCollapseState();
   applyEpubToolbarVisibility();
   applyMarkdownToolbarVisibility();
   applyAnnToolbarVisibility();
@@ -5977,6 +6188,8 @@ function applyLanguage(): void {
   renderTabs();
   renderAnnotationList();
   renderEpubAnnotationList();
+  renderPdfBookmarks();
+  renderEpubBookmarks();
   renderRecentFiles();
   updateStatusBar();
 
@@ -6132,6 +6345,8 @@ applyAnnFontFamily(localStorage.getItem(ANN_FONT_FAMILY_KEY) || "default");
 setTool("select");
 setInteractionMode("text");
 renderAnnotationList();
+renderPdfBookmarks();
+renderEpubBookmarks();
 renderTabs();
 showEmptyWorkspace();
 

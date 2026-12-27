@@ -63,11 +63,22 @@ export interface CropSettings {
   pages: Record<string, Margins>;
 }
 
+/** 书签：PDF 按页码定位，EPUB 按章节与章节内相对位置定位 */
+export interface Bookmark {
+  id: string;
+  /** PDF 为 1 起始页码；EPUB 为 1 起始章节序号 */
+  page: number;
+  /** EPUB 书签定位：章节索引（0 起始）与章节内纵向相对位置 0–1 */
+  epub?: { chapter: number; offset: number };
+  createdAt: number;
+}
+
 export interface AnnotationDoc {
   version: 1;
   pdfName: string;
   crop: CropSettings;
   annotations: Annotation[];
+  bookmarks: Bookmark[];
 }
 
 export interface PageInfo {
@@ -88,6 +99,7 @@ export function createEmptyDoc(pdfName: string): AnnotationDoc {
     pdfName,
     crop: { default: emptyMargins(), pages: {} },
     annotations: [],
+    bookmarks: [],
   };
 }
 
@@ -173,6 +185,30 @@ export function normalizeDoc(raw: unknown, pdfName: string): AnnotationDoc {
         }
       }
       doc.annotations.push(annotation);
+    }
+  }
+
+  if (Array.isArray(input.bookmarks)) {
+    for (const item of input.bookmarks) {
+      if (!item || typeof item !== "object") continue;
+      const b = item as Record<string, unknown>;
+      if (typeof b.id !== "string") continue;
+      const createdAt = toNumber(b.createdAt, Date.now());
+      if (b.epub && typeof b.epub === "object") {
+        const e = b.epub as Record<string, unknown>;
+        const chapter = Math.floor(toNumber(e.chapter, -1));
+        if (chapter < 0) continue;
+        doc.bookmarks.push({
+          id: b.id,
+          page: chapter + 1,
+          epub: { chapter, offset: Math.min(1, Math.max(0, toNumber(e.offset, 0))) },
+          createdAt,
+        });
+      } else {
+        const page = Math.floor(toNumber(b.page, 0));
+        if (page < 1) continue;
+        doc.bookmarks.push({ id: b.id, page, createdAt });
+      }
     }
   }
   return doc;
